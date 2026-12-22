@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { getBrandOverrideKey, getStorefrontBrands, identifyProductBrand } from "./storefrontTaxonomy.js";
+import { canonicalizeBrand, getBrandOverrideKey, getStorefrontBrands, identifyProductBrand } from "./storefrontTaxonomy.js";
 
 test("Air Jordan aliases normalize case and spacing", () => {
   for (const name of ["AJ hoodie", "aj hoodie", "Aj hoodie", "AIR JORDAN 1", "Air   Jordan tee"]) {
@@ -38,4 +38,30 @@ test("manual brand overrides remain scoped by shop even when IDs match", () => {
   assert.deepEqual(getStorefrontBrands([alphaProduct, betaProduct], "alpha", overrides), [{ name: "Nike", count: 1 }]);
   assert.deepEqual(getStorefrontBrands([alphaProduct, betaProduct], "beta", overrides), []);
   assert.notEqual(getBrandOverrideKey(alphaProduct), getBrandOverrideKey(betaProduct));
+});
+
+test("YSL variants canonicalize to one brand and remain in Y", () => {
+  for (const name of ["YSL", "Yves Saint Laurent", "Saint Laurent", "Saint-Laurent", "saint laurent"] ) {
+    assert.equal(identifyProductBrand({ name: "", brand: name }), "Saint Laurent");
+  }
+  assert.equal(identifyProductBrand({ name: "YSL leather bag" }), "Saint Laurent");
+});
+
+test("unknown explicit brands remain visible instead of being discarded", () => {
+  assert.equal(identifyProductBrand({ name: "Ordinary jacket", brand: "A New Boutique" }), "A New Boutique");
+  assert.equal(canonicalizeBrand("  Local-Brand   01 "), "Local Brand 01");
+});
+
+test("YSL and unknown brand counts stay shop-scoped and update from inventory", () => {
+  const products = [
+    { id: 1, shopId: "alpha", name: "YSL wallet", brand: "YSL", status: "Live" },
+    { id: 2, shopId: "alpha", name: "Leather bag", brand: "Yves-Saint-Laurent", status: "Live" },
+    { id: 3, shopId: "alpha", name: "Custom jacket", brand: "Local Brand", status: "Live" },
+    { id: 4, shopId: "beta", name: "Saint Laurent shoes", status: "Live" },
+  ];
+  assert.deepEqual(getStorefrontBrands(products, "alpha"), [
+    { name: "Local Brand", count: 1 },
+    { name: "Saint Laurent", count: 2 },
+  ]);
+  assert.deepEqual(getStorefrontBrands(products, "beta"), [{ name: "Saint Laurent", count: 1 }]);
 });

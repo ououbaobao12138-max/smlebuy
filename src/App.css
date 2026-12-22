@@ -1344,130 +1344,110 @@ footer span:first-child {
   z-index: 10;
   inset: 0;
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
   background: #00000018;
 }
 .locale-panel {
   position: relative;
-  width: min(430px, 100vw);
-  height: 100%;
-  overflow-y: auto;
-  padding: 42px 25px 36px;
+  width: min(360px, calc(100vw - 32px));
+  height: auto;
+  max-height: calc(100vh - 32px);
+  overflow: visible;
+  padding: 10px 14px;
+  border: 1px solid #e8e8e8;
+  border-radius: 14px;
   background: #fff;
-  box-shadow: -8px 0 28px #00000012;
+  box-shadow: 0 14px 40px #00000024;
 }
 .locale-close {
   position: absolute;
-  top: 13px;
-  right: 17px;
+  top: 8px;
+  right: 10px;
+  z-index: 2;
+  width: 24px;
+  height: 24px;
   border: 0;
-  background: none;
-  color: #444;
-  font-size: 18px;
-  line-height: 1;
+  background: transparent;
+  color: #999;
+  font-size: 16px;
+  line-height: 24px;
 }
-.locale-section {
-  padding-bottom: 28px;
+.settings-list {
+  width: 100%;
 }
-.locale-section + .locale-section {
-  border-top: 1px solid #e7e7e7;
-  padding-top: 25px;
+.settings-row {
+  display: flex;
+  min-height: 48px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid #e8e8e8;
 }
-.locale-section h2 {
-  margin: 0 0 13px;
-  font:
-    14px Georgia,
-    serif;
+.settings-row:last-child {
+  border-bottom: 0;
 }
-.choice-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 10px;
-}
-.choice-grid button {
-  min-height: 43px;
-  border: 1px solid #d9d9d9;
-  background: #fff;
-  color: #181817;
+.settings-label {
+  flex: 0 0 auto;
+  color: #777;
   font-size: 13px;
+  font-weight: 500;
 }
-.choice-grid button.chosen {
-  border-color: #181817;
+.settings-select {
+  width: 156px;
+  height: 36px;
+  border: 1px solid #e2e2e2;
+  border-radius: 999px;
+  outline: 0;
+  background: #fff;
+  color: #1f1f1f;
+  padding: 0 34px 0 12px;
+  font-size: 13px;
+  cursor: pointer;
 }
-.bag-heading {
+.settings-select:focus {
+  border-color: #bdbdbd;
+}
+.theme-options {
   display: flex;
-  justify-content: space-between;
-  align-items: start;
-  border-bottom: 1px solid #c9c6bf;
-  padding-bottom: 22px;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: #f1f1f1;
 }
-.bag-heading h2 {
-  margin: 0;
-  font:
-    28px Georgia,
-    serif;
-}
-.bag-heading small {
-  margin-left: 5px;
-  color: #888983;
-  font: 10px monospace;
-}
-.bag-heading button {
+.theme-option {
+  min-height: 30px;
+  padding: 0 9px;
   border: 0;
-  background: none;
+  border-radius: 999px;
+  background: transparent;
   color: #777;
-  font-size: 11px;
+  font-size: 12px;
 }
-.empty-bag {
-  margin-top: 80px;
-  color: #777;
-  text-align: center;
-  font: 12px monospace;
+.theme-option.active {
+  background: #fff;
+  color: #222;
+  box-shadow: 0 1px 3px #00000018;
 }
-.bag-item {
-  display: flex;
-  gap: 13px;
-  padding: 16px 0;
-  border-bottom: 1px solid #d7d4cd;
-  font:
-    13px Georgia,
-    serif;
-}
-.bag-item img {
-  width: 60px;
-  height: 72px;
-  object-fit: cover;
-}
-.bag-item span {
-  padding-top: 5px;
-}
-.bag-item small {
-  display: block;
-  margin-top: 8px;
-  color: #777;
-  font: 11px monospace;
-}
-.checkout {
-  position: absolute;
-  bottom: 32px;
-  left: 32px;
-  right: 32px;
-  display: flex;
-  justify-content: space-between;
-  border: 0;
-  padding: 15px;
-  background: #b46f52;
-  color: #fff;
-  font: 12px monospace;
-}
-@keyframes rise {
-  from {
-    opacity: 0;
-    transform: translateY(12px);
+
+@media (max-width: 420px) {
+  .locale-overlay {
+    padding: 12px;
   }
-  to {
-    opacity: 1;
-    transform: translateY(0);
+  .locale-panel {
+    width: calc(100vw - 24px);
+  }
+  .settings-row {
+    min-height: 46px;
+  }
+  .settings-select {
+    width: min(156px, 48vw);
+  }
+  .theme-option {
+    padding: 0 8px;
+    font-size: 11px;
   }
 }
 @media (max-width: 760px) {
@@ -1703,4 +1683,99 @@ footer span:first-child {
   border-radius: 12px;
   padding: 24px;
   color: #777;
+}
+html[data-smilebuy-theme="dark"] body,
+html[data-smilebuy-theme="dark"] .storefront {
+  background: var(--theme-page);
+  color: var(--theme-text);
+}
+html[data-smilebuy-theme="dark"] .storefront :is(.locale-panel, .product-card, .brand-pill, .brands-empty, .settings-row, .settings-select) {
+  border-color: var(--theme-border);
+  background-color: var(--theme-surface);
+  color: var(--theme-text);
+}
+html[data-smilebuy-theme="dark"] .storefront :is(.settings-label, .brand-pill small, .brands-heading > p:last-child, .brands-letter-group h2, .brand-pill) {
+  color: var(--theme-muted);
+}
+html[data-smilebuy-theme="dark"] .storefront .locale-overlay {
+  background-color: #0009;
+}
+html[data-smilebuy-theme="dark"] .storefront .theme-options {
+  background-color: var(--theme-surface-muted);
+}
+html[data-smilebuy-theme="dark"] .storefront .theme-option.active {
+  background-color: #3a3f40;
+  color: var(--theme-text);
+}
+.bag-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  border-bottom: 1px solid #c9c6bf;
+  padding-bottom: 22px;
+}
+.bag-heading h2 {
+  margin: 0;
+  font: 28px Georgia, serif;
+}
+.bag-heading small {
+  margin-left: 5px;
+  color: #888983;
+  font: 10px monospace;
+}
+.bag-heading button {
+  border: 0;
+  background: none;
+  color: #777;
+  font-size: 11px;
+}
+.empty-bag {
+  margin-top: 80px;
+  color: #777;
+  text-align: center;
+  font: 12px monospace;
+}
+.bag-item {
+  display: flex;
+  gap: 13px;
+  padding: 16px 0;
+  border-bottom: 1px solid #d7d4cd;
+  font: 13px Georgia, serif;
+}
+.bag-item img {
+  width: 60px;
+  height: 72px;
+  object-fit: cover;
+}
+.bag-item span {
+  padding-top: 5px;
+}
+.bag-item small {
+  display: block;
+  margin-top: 8px;
+  color: #777;
+  font: 11px monospace;
+}
+.checkout {
+  position: absolute;
+  bottom: 32px;
+  left: 32px;
+  right: 32px;
+  display: flex;
+  justify-content: space-between;
+  border: 0;
+  padding: 15px;
+  background: #b46f52;
+  color: #fff;
+  font: 12px monospace;
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }

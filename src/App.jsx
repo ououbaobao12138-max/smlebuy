@@ -259,8 +259,9 @@ function App() {
         }));
   });
   const [localeOpen, setLocaleOpen] = useState(false);
-  const [language, setLanguage] = useState("English");
-  const [currency, setCurrency] = useState("USD");
+  const [language, setLanguage] = useState(() => localStorage.getItem("smilebuy-language") || "English");
+  const [currency, setCurrency] = useState(() => localStorage.getItem("smilebuy-currency") || "USD");
+  const [theme, setTheme] = useState(() => localStorage.getItem("smilebuy-theme") || "System");
   const [adminTab, setAdminTab] = useState("catalog");
   const [addProductOpen, setAddProductOpen] = useState(false);
   const [newProduct, setNewProduct] = useState({
@@ -883,6 +884,18 @@ function App() {
     console.log("分页产品:", paginatedProducts);
   }, [inventory, visibleProducts, paginatedProducts]);
 
+  useEffect(() => {
+    const systemTheme = window.matchMedia("(prefers-color-scheme: dark)");
+    const applyTheme = () => {
+      const dark = theme === "Dark" || (theme === "System" && systemTheme.matches);
+      document.documentElement.dataset.smilebuyTheme = dark ? "dark" : "light";
+      document.documentElement.style.colorScheme = dark ? "dark" : "light";
+    };
+    applyTheme();
+    systemTheme.addEventListener("change", applyTheme);
+    return () => systemTheme.removeEventListener("change", applyTheme);
+  }, [theme]);
+
   return (
     <div className="storefront">
       <header className="site-header">
@@ -1499,43 +1512,60 @@ function App() {
       {qcEditProduct && <div className="modal-overlay" onClick={() => setQcEditProduct(null)}><form className="product-modal" onSubmit={saveQcEdit} onClick={(event) => event.stopPropagation()}><div className="modal-heading"><h2>设置 QC</h2><button type="button" onClick={() => setQcEditProduct(null)}>x</button></div><p className="qc-product-name">{qcEditProduct.name}</p><label className="qc-setting"><span><input type="checkbox" checked={qcEditForm.qcAvailable} onChange={(event) => setQcEditForm({ ...qcEditForm, qcAvailable: event.target.checked })} /> 显示 QC AVAILABLE</span></label><label>选择本地 QC 图片<input type="file" accept="image/*" multiple onChange={appendQcFiles} /></label>{splitImageSources(qcEditForm.qcPhotos).filter(isImageSource).length > 0 && <div className="qc-edit-preview">{splitImageSources(qcEditForm.qcPhotos).filter(isImageSource).map((image) => <img src={image} alt="QC 预览" key={image} />)}</div>}<label>或填写 QC 图片链接<textarea value={ qcEditForm.qcPhotos} onChange={(event) => setQcEditForm({ ...qcEditForm, qcPhotos: event.target.value })} placeholder="每行一张，或使用分号 ; 分隔" /></label><small className="qc-help">选择本地图片后会自动开启 QC，并同步显示到前台商品详情页。</small><button className="primary-action" type="submit">保存 QC 设置</button></form></div>}
       {localeOpen && (
         <div className="locale-overlay" onClick={() => setLocaleOpen(false)}>
-          <section
-            className="locale-panel"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <button
-              className="locale-close"
-              onClick={() => setLocaleOpen(false)}
-              aria-label="Close language and currency settings"
-            >
-              x
-            </button>
-            <div className="locale-section">
-              <h2>{chinese ? "语言" : "Language"}</h2>
-              <div className="choice-grid">
-                {languages.map((item) => (
-                  <button
-                    className={language === item ? "chosen" : ""}
-                    key={item}
-                    onClick={() => setLanguage(item)}
-                  >
-                    {item}
-                  </button>
-                ))}
+          <section className="locale-panel" onClick={(event) => event.stopPropagation()}>
+            <button className="locale-close" onClick={() => setLocaleOpen(false)} aria-label="Close settings">×</button>
+            <div className="settings-list">
+              <div className="settings-row">
+                <span className="settings-label">{chinese ? "语言" : "Language"}</span>
+                <select
+                  className="settings-select"
+                  value={language}
+                  onChange={(event) => {
+                    setLanguage(event.target.value);
+                    localStorage.setItem("smilebuy-language", event.target.value);
+                  }}
+                  aria-label={chinese ? "选择语言" : "Language"}
+                >
+                  {languages.map((item) => (
+                    <option value={item} key={item}>{item}</option>
+                  ))}
+                </select>
               </div>
-            </div>
-            <div className="locale-section">
-              <h2>{chinese ? "货币" : "Currency"}</h2>
-              <div className="choice-grid">
-                {currencies.map((item) => (
-                  <button
-                    className={currency === item ? "chosen" : ""}
-                    key={item}
-                    onClick={() => setCurrency(item)}
-                  >
-                    {item}
-                  </button>
-                ))}
+              <div className="settings-row">
+                <span className="settings-label">{chinese ? "货币" : "Currency"}</span>
+                <select
+                  className="settings-select"
+                  value={currency}
+                  onChange={(event) => {
+                    setCurrency(event.target.value);
+                    localStorage.setItem("smilebuy-currency", event.target.value);
+                  }}
+                  aria-label={chinese ? "选择货币" : "Currency"}
+                >
+                  {currencies.map((item) => {
+                    const symbols = { USD: "$", EUR: "€", GBP: "£", AUD: "A$", CAD: "C$", BRL: "R$", DKK: "kr", GHS: "GH₵", JPY: "¥", MXN: "MX$", NZD: "NZ$", NOK: "kr", PLN: "zł", RUB: "₽", SEK: "kr", CHF: "CHF", KRW: "₩", CNY: "¥" };
+                    return <option value={item} key={item}>{symbols[item] ? `${symbols[item]} ${item}` : item}</option>;
+                  })}
+                </select>
+              </div>
+              <div className="settings-row settings-theme-row">
+                <span className="settings-label">{chinese ? "主题" : "Theme"}</span>
+                <div className="theme-options" role="group" aria-label="Theme">
+                  {["Light", "Dark", "System"].map((item) => (
+                    <button
+                      type="button"
+                      key={item}
+                      className={theme === item ? "theme-option active" : "theme-option"}
+                      aria-pressed={theme === item}
+                      onClick={() => {
+                        setTheme(item);
+                        localStorage.setItem("smilebuy-theme", item);
+                      }}
+                    >
+                      {item}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
           </section>

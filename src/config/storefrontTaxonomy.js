@@ -21,6 +21,7 @@ export const BRAND_ALIASES = [
   { name: "Nike", aliases: ["nike"] },
   { name: "Polo Ralph Lauren", aliases: ["polo ralph lauren", "ralph lauren"] },
   { name: "Prada", aliases: ["prada"] },
+  { name: "Saint Laurent", aliases: ["ysl", "yves saint laurent", "saint laurent", "saint-laurent"] },
   { name: "Supreme", aliases: ["supreme"] },
   { name: "The North Face", aliases: ["the north face", "north face", "tnf"] },
   { name: "Vans", aliases: ["vans"] },
@@ -55,7 +56,13 @@ function findBrandAlias(value) {
 export function canonicalizeBrand(value) {
   const match = findBrandAlias(value);
   if (match) return match;
-  return String(value || "").normalize("NFKC").trim().replace(/\s+/g, " ");
+  return String(value || "")
+    .normalize("NFKC")
+    .replace(/[’']/g, "")
+    .replace(/[‐‑‒–—]/g, " ")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim()
+    .replace(/\s+/g, " ");
 }
 
 export function identifyProductBrand(product, manualOverride = "") {
