@@ -2,6 +2,13 @@ import { useEffect, useMemo, useState } from "react";
 import "./App.css";
 import { convertLink, SUPPORTED_AGENTS } from "../files/linkConverter.js";
 import * as XLSX from "xlsx";
+import BrandsPage from "./components/storefront/BrandsPage.jsx";
+import {
+  getBrandOverrideKey,
+  getStorefrontBrands,
+  identifyProductBrand,
+} from "./config/storefrontTaxonomy.js";
+import { resolveStorefrontShop, STOREFRONT_DOMAIN } from "./utils/storefrontResolver.js";
 
 const products = [
   {
@@ -227,22 +234,20 @@ const formatProductPrice = (product, currency) => {
   return formatPrice(amount, currency);
 };
 const PRODUCTS_PER_PAGE = 30;
-const STOREFRONT_DOMAIN = "xsomsiadd.net";
-
-const getStoreSubdomain = () => {
-  const hostname = window.location.hostname.toLowerCase();
-  const suffix = `.${STOREFRONT_DOMAIN}`;
-  if (!hostname.endsWith(suffix)) return "";
-  const subdomain = hostname.slice(0, -suffix.length);
-  return subdomain === "www" ? "" : subdomain;
-};
 
 function App() {
   const [activeCategory, setActiveCategory] = useState("All products");
+  const [selectedBrand, setSelectedBrand] = useState("");
   const [sort, setSort] = useState("Featured");
   const [query, setQuery] = useState("");
   const [saved, setSaved] = useState([]);
   const [viewPath, setViewPath] = useState(() => window.location.pathname);
+  const [storefrontPage, setStorefrontPage] = useState(() => {
+    if (window.location.pathname === "/") return "home";
+    if (window.location.pathname === "/brands") return "brands";
+    return "product";
+  });
+  const [dataLoading, setDataLoading] = useState(true);
   const [inventory, setInventory] = useState(() => {
     const stored = localStorage.getItem("north-form-inventory");
     return stored
@@ -278,6 +283,9 @@ function App() {
   const [selectedStore, setSelectedStore] = useState("");
   const [browseShopId, setBrowseShopId] = useState("all");
   const [storefrontShopId, setStorefrontShopId] = useState(() => new URLSearchParams(window.location.search).get("shop") || "main");
+  const [brandOverrides, setBrandOverrides] = useState(() =>
+    JSON.parse(localStorage.getItem("smilebuy-brand-overrides") || "{}"),
+  );
   const [productPage, setProductPage] = useState(1);
   const [shopModalOpen, setShopModalOpen] = useState(false);
   const [qcEditProduct, setQcEditProduct] = useState(null);
@@ -305,6 +313,14 @@ function App() {
   });
   const [affiliateDraft, setAffiliateDraft] = useState(affiliateCodes);
   const isAdmin = viewPath === "/admin";
+  const storefrontResolution = useMemo(() => resolveStorefrontShop(
+    window.location.hostname,
+    shops,
+    { isLoading: dataLoading, requestedShopId: storefrontShopId },
+  ), [dataLoading, shops, storefrontShopId]);
+  const activeStorefrontShopId = storefrontResolution.status === "resolved"
+    ? storefrontResolution.shopId
+    : "";
 
   const languages = [
     "English",
@@ -399,6 +415,7 @@ function App() {
   useEffect(() => {
     const loadSharedData = async () => {
       try {
+        setDataLoading(true);
         const response = await fetch("/api/data");
         if (!response.ok) throw new Error("共享数据服务暂不可用。");
         const data = await response.json();
@@ -412,17 +429,25 @@ function App() {
         }
       } catch (error) {
         console.warn(error);
+      } finally {
+        setDataLoading(false);
       }
     };
     void loadSharedData();
   }, []);
 
   useEffect(() => {
-    const subdomain = getStoreSubdomain();
-    if (!subdomain) return;
-    const matchedShop = shops.find((shop) => String(shop.username || "").toLowerCase() === subdomain);
-    if (matchedShop) setStorefrontShopId(String(matchedShop.id));
-  }, [shops]);
+    const handlePopState = () => {
+      const pathname = window.location.pathname;
+      setViewPath(pathname);
+      if (pathname !== "/admin") {
+        setStorefrontPage(pathname === "/" ? "home" : pathname === "/brands" ? "brands" : "product");
+        setSelectedProduct(null);
+      }
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
 
   // 修改2：选择店铺时加载对应的联盟代码
   useEffect(() => {
@@ -434,10 +459,11 @@ function App() {
   }, [selectedStore]);
 
   const visibleProducts = useMemo(() => {
-    const visibleShopId = isAdmin ? browseShopId : storefrontShopId;
+    const visibleShopId = isAdmin ? browseShopId : activeStorefrontShopId;
     const filtered = inventory.filter((product) => {
       if (product.status === "Draft") return false;
       if (visibleShopId !== "all" && String(product.shopId || "main") !== String(visibleShopId)) return false;
+      if (!isAdmin && selectedBrand && identifyProductBrand(product, brandOverrides[getBrandOverrideKey(product)]) !== selectedBrand) return false;
       const targetCategory = categoryMap[activeCategory] || activeCategory;
       const matchesCategory =
         targetCategory === "All pieces" ||
@@ -455,11 +481,15 @@ function App() {
       if (sort === "Price: high") return b.price - a.price;
       return a.id - b.id;
     });
-  }, [activeCategory, browseShopId, inventory, isAdmin, query, sort, storefrontShopId]);
+  }, [activeCategory, activeStorefrontShopId, brandOverrides, browseShopId, inventory, isAdmin, query, selectedBrand, sort]);
+  const storefrontBrands = useMemo(
+    () => getStorefrontBrands(inventory, activeStorefrontShopId, brandOverrides),
+    [activeStorefrontShopId, brandOverrides, inventory],
+  );
   const pageCount = Math.max(1, Math.ceil(visibleProducts.length / PRODUCTS_PER_PAGE));
   const currentProductPage = Math.min(productPage, pageCount);
   const paginatedProducts = visibleProducts.slice((currentProductPage - 1) * PRODUCTS_PER_PAGE, currentProductPage * PRODUCTS_PER_PAGE);
-  useEffect(() => { setProductPage(1); }, [activeCategory, query, sort]);
+  useEffect(() => { setProductPage(1); }, [activeCategory, activeStorefrontShopId, query, selectedBrand, sort]);
 
   const toggleSaved = (id) =>
     setSaved((items) =>
@@ -717,6 +747,23 @@ function App() {
     window.history.pushState({}, "", admin ? "/admin" : "/");
     setViewPath(admin ? "/admin" : "/");
   };
+  const switchStorefrontPage = (page) => {
+    const pathname = page === "product" ? "/product" : page === "brands" ? "/brands" : "/";
+    const url = new URL(window.location.href);
+    url.pathname = pathname;
+    window.history.pushState({}, "", `${url.pathname}${url.search}${url.hash}`);
+    setViewPath(pathname);
+    setStorefrontPage(page);
+    setSelectedProduct(null);
+  };
+  const showAllStorefrontProducts = () => {
+    setActiveCategory("All products");
+    setSelectedBrand("");
+    setQuery("");
+    setProductPage(1);
+    switchStorefrontPage("product");
+  };
+
   const selectStorefrontShop = (shopId) => {
     const url = new URL(window.location.href);
     if (shopId === "main") url.searchParams.delete("shop");
@@ -846,9 +893,34 @@ function App() {
           {chinese ? "商店" : "Store"}
         </a>
         <nav className="main-nav" aria-label="Main navigation">
-          <a href="#shop" onClick={() => switchView(false)}>
-            {chinese ? "新品" : "New Arrivals"}
-          </a>
+          <button
+            type="button"
+            className={storefrontPage === "home" ? "active" : ""}
+            aria-current={storefrontPage === "home" ? "page" : undefined}
+            onClick={() => switchStorefrontPage("home")}
+          >
+            Home
+          </button>
+          <button
+            type="button"
+            className={storefrontPage === "product" ? "active" : ""}
+            aria-current={storefrontPage === "product" ? "page" : undefined}
+            onClick={showAllStorefrontProducts}
+          >
+            Product
+          </button>
+          <button
+            type="button"
+            className={storefrontPage === "brands" ? "active" : ""}
+            aria-current={storefrontPage === "brands" ? "page" : undefined}
+            onClick={() => {
+              setSelectedBrand("");
+              setActiveCategory("All products");
+              switchStorefrontPage("brands");
+            }}
+          >
+            Brands
+          </button>
         </nav>
         <div className="header-actions">
           <button className="locale" onClick={() => setLocaleOpen(true)}>
@@ -918,6 +990,21 @@ function App() {
           </section>
               {selectedProduct.qcPhotos?.length > 0 && <section className="qc-section"><div className="qc-heading"><h2>QC Photo</h2><span>{selectedProduct.qcPhotos.length} photos</span></div><div className="qc-gallery">{selectedProduct.qcPhotos.map((photo) => <img className="zoomable-image" src={photo} alt={`${selectedProduct.name} QC`} key={photo} onClick={() => setLightboxImage(photo)} />)}</div></section>}
         </main>
+      ) : storefrontPage === "brands" ? (
+        <BrandsPage
+          brands={storefrontBrands}
+          shopName={shops.find((shop) => String(shop.id) === activeStorefrontShopId)?.name || ""}
+          chinese={chinese}
+          query={query}
+          setQuery={setQuery}
+          onSelectBrand={(brand) => {
+            setSelectedBrand(brand);
+            setActiveCategory("All products");
+            setQuery("");
+            setProductPage(1);
+            switchStorefrontPage("product");
+          }}
+        />
       ) : isAdmin ? (
         <main className="admin-page">
           <section className="admin-intro">
@@ -1183,6 +1270,14 @@ function App() {
       ) : (
         <main id="shop">
           <div className="toolbar">
+            {selectedBrand && (
+              <p className="active-brand-filter">
+                {chinese ? "品牌：" : "Brand: "}{selectedBrand}
+                <button type="button" onClick={() => setSelectedBrand("")}>
+                  {chinese ? "清除" : "Clear"}
+                </button>
+              </p>
+            )}
             <div className="categories">
               {frontendCategories.map((category) => (
                 <button
@@ -1401,7 +1496,7 @@ function App() {
         </div>
       )}
       {shopModalOpen && <div className="modal-overlay" onClick={() => setShopModalOpen(false)}><form className="product-modal" onSubmit={addShop} onClick={(event) => event.stopPropagation()}><div className="modal-heading"><h2>创建合作店铺</h2><button type="button" onClick={() => setShopModalOpen(false)}>x</button></div><label>店铺名称<input required value={shopForm.name} onChange={(event) => setShopForm({ ...shopForm, name: event.target.value })} placeholder="例如：PINK" /></label><label>店铺子域名<input required value={shopForm.username} onChange={(event) => setShopForm({ ...shopForm, username: event.target.value.toLowerCase() })} placeholder="例如：pink" /><small>访问地址：pink.xsomsiadd.net</small></label><label>密码<input required type="password" value={shopForm.password} onChange={(event) => setShopForm({ ...shopForm, password: event.target.value })} placeholder="输入店铺密码" /></label><label>角色<select value={shopForm.role} onChange={(event) => setShopForm({ ...shopForm, role: event.target.value })}><option value="partner">合作客（可上架产品）</option><option value="admin">管理员（可管理所有功能）</option></select></label><button className="primary-action" type="submit">创建店铺</button></form></div>}
-      {qcEditProduct && <div className="modal-overlay" onClick={() => setQcEditProduct(null)}><form className="product-modal" onSubmit={saveQcEdit} onClick={(event) => event.stopPropagation()}><div className="modal-heading"><h2>设置 QC</h2><button type="button" onClick={() => setQcEditProduct(null)}>x</button></div><p className="qc-product-name">{qcEditProduct.name}</p><label className="qc-setting"><span><input type="checkbox" checked={qcEditForm.qcAvailable} onChange={(event) => setQcEditForm({ ...qcEditForm, qcAvailable: event.target.checked })} /> 显示 QC AVAILABLE</span></label><label>选择本地 QC 图片<input type="file" accept="image/*" multiple onChange={appendQcFiles} /></label>{splitImageSources(qcEditForm.qcPhotos).filter(isImageSource).length > 0 && <div className="qc-edit-preview">{splitImageSources(qcEditForm.qcPhotos).filter(isImageSource).map((image) => <img src={image} alt="QC 预览" key={image} />)}</div>}<label>或填写 QC 图片链接<textarea value={qcEditForm.qcPhotos} onChange={(event) => setQcEditForm({ ...qcEditForm, qcPhotos: event.target.value })} placeholder="每行一张，或使用分号 ; 分隔" /></label><small className="qc-help">选择本地图片后会自动开启 QC，并同步显示到前台商品详情页。</small><button className="primary-action" type="submit">保存 QC 设置</button></form></div>}
+      {qcEditProduct && <div className="modal-overlay" onClick={() => setQcEditProduct(null)}><form className="product-modal" onSubmit={saveQcEdit} onClick={(event) => event.stopPropagation()}><div className="modal-heading"><h2>设置 QC</h2><button type="button" onClick={() => setQcEditProduct(null)}>x</button></div><p className="qc-product-name">{qcEditProduct.name}</p><label className="qc-setting"><span><input type="checkbox" checked={qcEditForm.qcAvailable} onChange={(event) => setQcEditForm({ ...qcEditForm, qcAvailable: event.target.checked })} /> 显示 QC AVAILABLE</span></label><label>选择本地 QC 图片<input type="file" accept="image/*" multiple onChange={appendQcFiles} /></label>{splitImageSources(qcEditForm.qcPhotos).filter(isImageSource).length > 0 && <div className="qc-edit-preview">{splitImageSources(qcEditForm.qcPhotos).filter(isImageSource).map((image) => <img src={image} alt="QC 预览" key={image} />)}</div>}<label>或填写 QC 图片链接<textarea value={ qcEditForm.qcPhotos} onChange={(event) => setQcEditForm({ ...qcEditForm, qcPhotos: event.target.value })} placeholder="每行一张，或使用分号 ; 分隔" /></label><small className="qc-help">选择本地图片后会自动开启 QC，并同步显示到前台商品详情页。</small><button className="primary-action" type="submit">保存 QC 设置</button></form></div>}
       {localeOpen && (
         <div className="locale-overlay" onClick={() => setLocaleOpen(false)}>
           <section
@@ -1450,5 +1545,6 @@ function App() {
     </div>
   );
 }
+
 
 export default App;

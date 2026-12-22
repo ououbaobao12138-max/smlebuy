@@ -1218,7 +1218,7 @@ h1 em {
   grid-template-columns: 2fr 1fr 1fr 1fr;
   align-items: center;
   min-height: 76px;
-  border-bottom: 1px solid #d7d4cd;
+  border-bottom: 1px solid #d4d4d4;
   color: #666;
   font: 11px monospace;
 }
@@ -1608,4 +1608,99 @@ footer span:first-child {
   .detail-info h1 {
     font-size: 21px;
   }
+}
+.main-nav button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+}
+.main-nav button.active {
+  color: #b46f52;
+}
+.active-brand-filter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: #777;
+  font-size: 12px;
+}
+.active-brand-filter button {
+  border: 0;
+  border-bottom: 1px solid #b46f52;
+  background: transparent;
+  color: #9c573e;
+  cursor: pointer;
+  font-size: 11px;
+}
+.brands-page {
+  width: min(1080px, 92vw);
+  min-height: calc(100vh - 120px);
+  padding: 38px 0 70px;
+}
+.brands-heading {
+  max-width: 700px;
+  margin-bottom: 30px;
+}
+.brands-heading .breadcrumb { margin-bottom: 12px; }
+.brands-heading h1 {
+  margin: 0 0 12px;
+  color: #181817;
+  font: 600 clamp(32px, 5vw, 48px)/1.1 "DM Sans", "Segoe UI", sans-serif;
+  letter-spacing: -0.04em;
+}
+.brands-heading > p:last-child {
+  margin: 12px 0 0;
+  color: #686868;
+  font-size: 15px;
+  line-height: 1.6;
+}
+.brands-search {
+  display: grid;
+  gap: 6px;
+  max-width: 360px;
+}
+.brands-search span { color: #777; font-size: 11px; }
+.brands-search input {
+  height: 38px;
+  border: 1px solid #ddd;
+  border-radius: 999px;
+  padding: 0 14px;
+  background: #fff;
+  color: #181817;
+}
+.brands-directory { display: grid; gap: 28px; }
+.brands-letter-group h2 {
+  margin: 0 0 12px;
+  color: #242424;
+  font: 600 21px/1 "DM Sans", "Segoe UI", sans-serif;
+}
+.brands-list { display: flex; flex-wrap: wrap; gap: 9px; }
+.brand-pill {
+  min-height: 38px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid #e4e4e4;
+  border-radius: 999px;
+  padding: 7px 12px;
+  background: #fff;
+  color: #262626;
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 150ms ease, background 150ms ease, transform 150ms ease;
+}
+.brand-pill:hover {
+  transform: translateY(-1px);
+  border-color: #b46f52;
+  background: #faf7f4;
+}
+.brand-pill small { color: #858585; font-size: 11px; }
+.brands-empty {
+  border: 1px dashed #d8d8d8;
+  border-radius: 12px;
+  padding: 24px;
+  color: #777;
 }

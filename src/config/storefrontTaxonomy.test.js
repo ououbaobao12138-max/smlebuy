@@ -1,0 +1,41 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { getBrandOverrideKey, getStorefrontBrands, identifyProductBrand } from "./storefrontTaxonomy.js";
+
+test("Air Jordan aliases normalize case and spacing", () => {
+  for (const name of ["AJ hoodie", "aj hoodie", "Aj hoodie", "AIR JORDAN 1", "Air   Jordan tee"]) {
+    assert.equal(identifyProductBrand({ name }), "Air Jordan");
+  }
+});
+
+test("brand matching uses token boundaries", () => {
+  assert.equal(identifyProductBrand({ name: "Cajun jacket" }), "");
+});
+
+test("explicit brand and manual override take precedence", () => {
+  assert.equal(identifyProductBrand({ name: "ordinary product", brand: "Nike" }), "Nike");
+  assert.equal(identifyProductBrand({ name: "Nike shoes", brand: "Adidas" }), "Adidas");
+  assert.equal(identifyProductBrand({ name: "Nike shoes", brand: "Adidas" }, "Air Jordan"), "Air Jordan");
+});
+
+test("Brands A-Z counts only live products belonging to the requested shop", () => {
+  const products = [
+    { id: 1, shopId: "alpha", name: "AJ hoodie", status: "Live" },
+    { id: 2, shopId: "alpha", name: "Air Jordan 1", status: "Live" },
+    { id: 1, shopId: "beta", name: "Dior bag", status: "Live" },
+    { id: 3, shopId: "alpha", name: "Nike shoes", status: "Draft" },
+  ];
+  assert.deepEqual(getStorefrontBrands(products, "alpha"), [{ name: "Air Jordan", count: 2 }]);
+  assert.deepEqual(getStorefrontBrands(products, "beta"), [{ name: "Dior", count: 1 }]);
+  assert.deepEqual(getStorefrontBrands(products, "missing"), []);
+  assert.deepEqual(getStorefrontBrands(products, ""), []);
+});
+
+test("manual brand overrides remain scoped by shop even when IDs match", () => {
+  const alphaProduct = { id: 7, shopId: "alpha", name: "Unknown item", status: "Live" };
+  const betaProduct = { id: 7, shopId: "beta", name: "Unknown item", status: "Live" };
+  const overrides = { [getBrandOverrideKey(alphaProduct)]: "Nike" };
+  assert.deepEqual(getStorefrontBrands([alphaProduct, betaProduct], "alpha", overrides), [{ name: "Nike", count: 1 }]);
+  assert.deepEqual(getStorefrontBrands([alphaProduct, betaProduct], "beta", overrides), []);
+  assert.notEqual(getBrandOverrideKey(alphaProduct), getBrandOverrideKey(betaProduct));
+});
