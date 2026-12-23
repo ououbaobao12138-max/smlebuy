@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import "./App.css";
 import { convertLink, SUPPORTED_AGENTS } from "../files/linkConverter.js";
 import * as XLSX from "xlsx";
@@ -262,6 +262,13 @@ function App() {
   const [language, setLanguage] = useState(() => localStorage.getItem("smilebuy-language") || "English");
   const [currency, setCurrency] = useState(() => localStorage.getItem("smilebuy-currency") || "USD");
   const [theme, setTheme] = useState(() => localStorage.getItem("smilebuy-theme") || "System");
+  const [defaultAgent, setDefaultAgent] = useState(() => {
+    const storedAgent = localStorage.getItem("smilebuy-default-agent");
+    return SUPPORTED_AGENTS.some((agent) => agent.value === storedAgent) ? storedAgent : "kakobuy";
+  });
+  const [settingsAgentOpen, setSettingsAgentOpen] = useState(false);
+  const settingsAgentRef = useRef(null);
+  const settingsAgentTriggerRef = useRef(null);
   const [adminTab, setAdminTab] = useState("catalog");
   const [addProductOpen, setAddProductOpen] = useState(false);
   const [newProduct, setNewProduct] = useState({
@@ -278,6 +285,15 @@ function App() {
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [lightboxImage, setLightboxImage] = useState(null);
   const [agentUrls, setAgentUrls] = useState({});
+  const [skuVariants, setSkuVariants] = useState([]);
+  const [skuLoading, setSkuLoading] = useState(false);
+  const [selectedSkuSpecs, setSelectedSkuSpecs] = useState({});
+  const [selectedStyleImage, setSelectedStyleImage] = useState("");
+  const [failedSkuImages, setFailedSkuImages] = useState(() => new Set());
+  const [productAffiliateCodes, setProductAffiliateCodes] = useState({});
+  const [agentMenuOpen, setAgentMenuOpen] = useState(false);
+  const agentSelectorRef = useRef(null);
+  const agentSelectorTriggerRef = useRef(null);
   const [uploadMessage, setUploadMessage] = useState("");
   const [bulkText, setBulkText] = useState("");
   const [bulkCategory, setBulkCategory] = useState("Shoes");
@@ -772,19 +788,47 @@ function App() {
     window.history.replaceState({}, "", `${url.pathname}${url.search}`);
     setStorefrontShopId(shopId);
   };
-  const openProduct = (product) => setSelectedProduct(product);
+  const openProduct = (product) => {
+    setSelectedSkuSpecs({});
+    setSelectedStyleImage("");
+    setFailedSkuImages(new Set());
+    setSkuVariants(Array.isArray(product?.skus) ? product.skus : []);
+    setSkuLoading(false);
+    setSelectedProduct(product);
+  };
+  const selectDefaultAgent = (agentValue) => {
+    if (!SUPPORTED_AGENTS.some((agent) => agent.value === agentValue)) return;
+    setDefaultAgent(agentValue);
+    localStorage.setItem("smilebuy-default-agent", agentValue);
+    setSettingsAgentOpen(false);
+    setAgentMenuOpen(false);
+  };
   const agentUrlFor = (product, agent) =>
     product.weidian_url ? agentUrls[agent] || "#" : "#";
   useEffect(() => {
     let cancelled = false;
-    if (!selectedProduct?.weidian_url) {
-      setAgentUrls({});
-      return undefined;
+    setAgentUrls({});
+    setProductAffiliateCodes({});
+    if (!selectedProduct?.weidian_url) return undefined;
+
+    const productShopId = selectedProduct.shopId || "main";
+    const storedCodes = localStorage.getItem(`north-form-affiliate-codes-${productShopId}`);
+    const shopAffiliateCodes = storedCodes ? JSON.parse(storedCodes) : {};
+    setProductAffiliateCodes(shopAffiliateCodes);
+
+    const storedAgents = localStorage.getItem(`north-form-display-agents-${productShopId}`);
+    let shopDisplayAgents;
+    if (productShopId === "lixx" && !storedAgents) {
+      shopDisplayAgents = ["bbdbuy"];
+    } else {
+      shopDisplayAgents = storedAgents ? JSON.parse(storedAgents) : SUPPORTED_AGENTS.map((agent) => agent.value);
     }
+    const agentsToConvert = new Set([...shopDisplayAgents, defaultAgent]);
+
     Promise.all(
-      SUPPORTED_AGENTS.filter((agent) => displayAgents.includes(agent.value)).map(async (agent) => [
+      SUPPORTED_AGENTS.filter((agent) => agentsToConvert.has(agent.value)).map(async (agent) => [
         agent.value,
-        await convertLink(selectedProduct.weidian_url, agent.value, affiliateCodes),
+        await convertLink(selectedProduct.weidian_url, agent.value, shopAffiliateCodes),
       ]),
     ).then((entries) => {
       if (!cancelled) setAgentUrls(Object.fromEntries(entries));
@@ -792,7 +836,37 @@ function App() {
     return () => {
       cancelled = true;
     };
-  }, [selectedProduct, affiliateCodes, displayAgents]);
+  }, [selectedProduct, defaultAgent]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!selectedProduct?.id) {
+      setSkuVariants([]);
+      setSkuLoading(false);
+      return undefined;
+    }
+    setSkuLoading(true);
+    const loadSku = async () => {
+      try {
+        const response = await fetch(`/api/products/${encodeURIComponent(selectedProduct.id)}?view=sku`);
+        if (!response.ok) throw new Error("SKU detail loading failed");
+        const data = await response.json();
+        if (!cancelled) {
+          setSkuVariants(Array.isArray(data?.product?.skus) ? data.product.skus : []);
+        }
+      } catch {
+        if (!cancelled) {
+          setSkuVariants(Array.isArray(selectedProduct?.skus) ? selectedProduct.skus : []);
+        }
+      } finally {
+        if (!cancelled) setSkuLoading(false);
+      }
+    };
+    void loadSku();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedProduct]);
   const saveAffiliateSettings = () => {
     if (!selectedStore) {
       setUploadMessage("请先选择一个店铺。");
@@ -896,6 +970,106 @@ function App() {
     return () => systemTheme.removeEventListener("change", applyTheme);
   }, [theme]);
 
+  useEffect(() => {
+    if (!agentMenuOpen) return undefined;
+    const closeOnOutsideClick = (event) => {
+      if (!agentSelectorRef.current?.contains(event.target)) setAgentMenuOpen(false);
+    };
+    const closeOnEscape = (event) => {
+      if (event.key === "Escape") {
+        setAgentMenuOpen(false);
+        agentSelectorTriggerRef.current?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", closeOnOutsideClick);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsideClick);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [agentMenuOpen]);
+  useEffect(() => {
+    if (!settingsAgentOpen) return undefined;
+    const closeOnOutsideClick = (event) => {
+      if (!settingsAgentRef.current?.contains(event.target)) setSettingsAgentOpen(false);
+    };
+    const closeOnEscape = (event) => {
+      if (event.key === "Escape") {
+        setSettingsAgentOpen(false);
+        settingsAgentTriggerRef.current?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", closeOnOutsideClick);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsideClick);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [settingsAgentOpen]);
+  useEffect(() => {
+    if (!localeOpen) setSettingsAgentOpen(false);
+  }, [localeOpen]);
+
+  const skuStyleImages = (() => {
+    const styleNames = new Set([
+      "款式",
+      "颜色",
+      "colour",
+      "color",
+      "style",
+      "款式颜色",
+      "color classification",
+    ]);
+    const excludedSpecNames = new Set([
+      "specifications",
+      "size",
+      "尺码",
+      "suitable height",
+      "height",
+      "身高",
+      "weight",
+      "体重",
+      "重量",
+      "frame type",
+      "组合形式",
+      "combination form",
+    ]);
+    const styleOptions = [];
+    const seenValues = new Set();
+    const seenImages = new Set();
+
+    for (const sku of skuVariants || []) {
+      const styleSpec = (sku?.specs || []).find((spec) => {
+        const specName = String(spec?.name || "").trim().toLowerCase();
+        return styleNames.has(specName) && !excludedSpecNames.has(specName);
+      });
+      if (!styleSpec) continue;
+
+      const styleValue = String(styleSpec?.value || "").trim();
+      const skuImage = String(styleSpec?.image || sku?.image || "").trim();
+
+      if (!skuImage) continue;
+
+      const key = styleValue || skuImage;
+      if (seenValues.has(key) || seenImages.has(skuImage)) continue;
+      seenValues.add(key);
+      seenImages.add(skuImage);
+      styleOptions.push({ value: styleValue, image: skuImage });
+    }
+    return styleOptions;
+  })();
+  const selectedSkuImageCandidate = selectedStyleImage || skuStyleImages[0]?.image || "";
+  const selectedSkuImage = failedSkuImages.has(selectedSkuImageCandidate) ? "" : selectedSkuImageCandidate;
+
+  const availablePurchaseAgents = SUPPORTED_AGENTS.filter((agent) => Boolean(agentUrls[agent.value]));
+  const defaultAgentInfo = SUPPORTED_AGENTS.find((agent) => agent.value === defaultAgent) || SUPPORTED_AGENTS[0];
+  const activePurchaseAgent =
+    availablePurchaseAgents.find((agent) => agent.value === defaultAgent) ||
+    availablePurchaseAgents.find((agent) => agent.value === "kakobuy") ||
+    availablePurchaseAgents[0];
+  const getPurchasePromoCode = (agentValue) =>
+    productAffiliateCodes[agentValue]?.code?.trim() || "";
+
   return (
     <div className="storefront">
       <header className="site-header">
@@ -967,7 +1141,28 @@ function App() {
           </div>
           <section className="product-detail">
             <div className="detail-image">
-              <img className="zoomable-image" src={getProductImages(selectedProduct)[0] || selectedProduct.image} alt={selectedProduct.name} onClick={() => setLightboxImage(getProductImages(selectedProduct)[0] || selectedProduct.image)} />
+              <img
+                className="zoomable-image"
+                src={selectedSkuImage || getProductImages(selectedProduct)[0] || selectedProduct.image}
+                alt={selectedProduct.name}
+                onClick={() => setLightboxImage(selectedSkuImage || getProductImages(selectedProduct)[0] || selectedProduct.image)}
+                onError={(event) => {
+                  if (selectedSkuImageCandidate) {
+                    setFailedSkuImages((current) => {
+                      const next = new Set(current);
+                      next.add(selectedSkuImageCandidate);
+                      return next;
+                    });
+                  }
+                  const fallback = getProductImages(selectedProduct)[0] || selectedProduct.image;
+                  if (fallback && event.currentTarget.src !== fallback) {
+                    event.currentTarget.onerror = null;
+                    event.currentTarget.src = fallback;
+                  } else {
+                    event.currentTarget.onerror = null;
+                  }
+                }}
+              />
               {getProductImages(selectedProduct).length > 1 && <div className="detail-thumbnails">{getProductImages(selectedProduct).map((image) => <img className="zoomable-image" src={image} alt="" key={image} onClick={() => setLightboxImage(image)} />)}</div>}
             </div>
             <div className="detail-info">
@@ -982,22 +1177,95 @@ function App() {
               <strong className="detail-price">
                 {formatProductPrice(selectedProduct, currency)}
               </strong>
+              {skuLoading ? (
+                <p className="sku-loading">Loading SKU options...</p>
+              ) : skuStyleImages.length > 0 ? (
+                <div className="detail-sku-options sku-style-thumbnails" aria-label="Product styles">
+                  {skuStyleImages.filter((option) => !failedSkuImages.has(option.image)).map((option) => (
+                    <button
+                      type="button"
+                      className={`sku-style-thumbnail${selectedSkuImage === option.image ? " selected" : ""}`}
+                      aria-label="Show this product style"
+                      aria-pressed={selectedSkuImage === option.image}
+                      key={option.value || option.image}
+                      onClick={() => setSelectedStyleImage(option.image)}
+                    >
+                      <img
+                        src={option.image}
+                        alt=""
+                        onError={(event) => {
+                          event.currentTarget.onerror = null;
+                          event.currentTarget.closest(".sku-style-thumbnail")?.style.setProperty("display", "none");
+                          setFailedSkuImages((current) => {
+                            const next = new Set(current);
+                            next.add(option.image);
+                            return next;
+                          });
+                        }}
+                      />
+                    </button>
+                  ))}
+                </div>
+              ) : null}
               <div className="agent-links">
                 <p>{chinese ? "选择代理购买" : "Choose an agent"}</p>
-                {SUPPORTED_AGENTS.filter((agent) => displayAgents.includes(agent.value)).map((agent) => (
-                  <a
-                    className="agent-button"
-                    key={agent.value}
-                    href={agentUrlFor(selectedProduct, agent.value)}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    <img className="agent-icon" src={agent.icon} alt="" />
-                    {chinese
-                      ? `通过 ${agent.label} 购买`
-                      : `Buy on ${agent.label}`}
-                  </a>
-                ))}
+                {activePurchaseAgent && (
+                  <div className="agent-selector" ref={agentSelectorRef}>
+                    <button
+                      className={`agent-selector-trigger${agentMenuOpen ? " is-open" : ""}`}
+                      ref={agentSelectorTriggerRef}
+                      type="button"
+                      aria-haspopup="listbox"
+                      aria-expanded={agentMenuOpen}
+                      aria-controls="purchase-agent-menu"
+                      onClick={() => setAgentMenuOpen((open) => !open)}
+                    >
+                      <img className="agent-selector-logo" src={activePurchaseAgent.icon} alt="" />
+                      <span className="agent-selector-label">
+                        {chinese ? `通过 ${activePurchaseAgent.label} 购买` : `Buy via ${activePurchaseAgent.label}`}
+                      </span>
+                      {getPurchasePromoCode(activePurchaseAgent.value) && (
+                        <small className="agent-selector-promo">
+                          {chinese ? "优惠码" : "Code"} {getPurchasePromoCode(activePurchaseAgent.value)}
+                        </small>
+                      )}
+                      <span className="agent-selector-chevron" aria-hidden="true">⌄</span>
+                    </button>
+                    <div
+                      className={`agent-selector-menu${agentMenuOpen ? " is-open" : ""}`}
+                      id="purchase-agent-menu"
+                      role="listbox"
+                      aria-label={chinese ? "选择代购平台" : "Choose a buying agent"}
+                      aria-hidden={!agentMenuOpen}
+                    >
+                      {availablePurchaseAgents.map((agent) => {
+                        const promoCode = getPurchasePromoCode(agent.value);
+                        const isSelected = agent.value === activePurchaseAgent.value;
+                        return (
+                          <a
+                            className={`agent-selector-option${isSelected ? " selected" : ""}`}
+                            key={agent.value}
+                            href={agentUrlFor(selectedProduct, agent.value)}
+                            target="_blank"
+                            rel="noreferrer"
+                            role="option"
+                            aria-selected={isSelected}
+                            tabIndex={agentMenuOpen ? 0 : -1}
+                            onClick={() => {
+                              selectDefaultAgent(agent.value);
+                              setAgentMenuOpen(false);
+                              agentSelectorTriggerRef.current?.focus();
+                            }}
+                          >
+                            <img className="agent-selector-logo" src={agent.icon} alt="" />
+                            <span className="agent-selector-option-name">{agent.label}</span>
+                            {promoCode && <small className="agent-selector-option-promo">{chinese ? "优惠码" : "Code"} {promoCode}</small>}
+                          </a>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           </section>
@@ -1547,6 +1815,50 @@ function App() {
                     return <option value={item} key={item}>{symbols[item] ? `${symbols[item]} ${item}` : item}</option>;
                   })}
                 </select>
+              </div>
+              <div className="settings-row default-agent-row">
+                <span className="settings-label">{chinese ? "默认代购平台" : "Default agent"}</span>
+                <div className="default-agent-setting" ref={settingsAgentRef}>
+                  <button
+                    className="default-agent-trigger"
+                    ref={settingsAgentTriggerRef}
+                    type="button"
+                    aria-haspopup="listbox"
+                    aria-expanded={settingsAgentOpen}
+                    aria-controls="default-agent-options"
+                    onClick={() => setSettingsAgentOpen((open) => !open)}
+                  >
+                    <img src={defaultAgentInfo.icon} alt="" />
+                    <span>{defaultAgentInfo.label}</span>
+                    <span className={`default-agent-chevron${settingsAgentOpen ? " is-open" : ""}`} aria-hidden="true">⌄</span>
+                  </button>
+                  <div
+                    className={`default-agent-options${settingsAgentOpen ? " is-open" : ""}`}
+                    id="default-agent-options"
+                    role="listbox"
+                    aria-label={chinese ? "默认代购平台" : "Default agent"}
+                    aria-hidden={!settingsAgentOpen}
+                  >
+                    {SUPPORTED_AGENTS.map((agent) => (
+                      <button
+                        className={`default-agent-option${agent.value === defaultAgent ? " selected" : ""}`}
+                        type="button"
+                        role="option"
+                        aria-selected={agent.value === defaultAgent}
+                        tabIndex={settingsAgentOpen ? 0 : -1}
+                        key={agent.value}
+                        onClick={() => {
+                          selectDefaultAgent(agent.value);
+                          settingsAgentTriggerRef.current?.focus();
+                        }}
+                      >
+                        <img src={agent.icon} alt="" />
+                        <span>{agent.label}</span>
+                        {agent.value === defaultAgent && <b aria-hidden="true">✓</b>}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
               <div className="settings-row settings-theme-row">
                 <span className="settings-label">{chinese ? "主题" : "Theme"}</span>
