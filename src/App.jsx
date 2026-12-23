@@ -293,6 +293,7 @@ function App() {
   const [routeProductId, setRouteProductId] = useState(() => parseProductRoute(window.location.pathname));
   const [productRouteStatus, setProductRouteStatus] = useState(() => parseProductRoute(window.location.pathname) ? 'loading' : 'idle');
   const [copiedProductLink, setCopiedProductLink] = useState(false);
+  const [ambiguousProducts, setAmbiguousProducts] = useState([]);
   const [lightboxImage, setLightboxImage] = useState(null);
   const [agentUrls, setAgentUrls] = useState({});
   const [skuVariants, setSkuVariants] = useState([]);
@@ -365,10 +366,12 @@ function App() {
     });
     if (routeMatch.status === "found") {
       setSelectedProduct(routeMatch.product);
+      setAmbiguousProducts([]);
       setSkuVariants(Array.isArray(routeMatch.product?.skus) ? routeMatch.product.skus : []);
       setProductRouteStatus("found");
     } else {
       setSelectedProduct(null);
+      setAmbiguousProducts(routeMatch.status === "ambiguous" ? routeMatch.matches : []);
       setProductRouteStatus(routeMatch.status === "ambiguous" ? "ambiguous" : "not-found");
     }
   }, [activeStorefrontShopId, dataLoading, inventory, routeProductId]);
@@ -850,7 +853,7 @@ function App() {
   };
   const openProduct = (product) => {
     if (!product?.id) return;
-    const detailPath = buildProductDetailPath(product);
+    const detailPath = buildProductDetailPath(product, { inventory, shopId: activeStorefrontShopId });
     if (!detailPath) return;
     window.history.pushState({}, "", detailPath);
     setViewPath(detailPath);
@@ -876,7 +879,7 @@ function App() {
 
   const copyProductLink = async () => {
     if (!selectedProduct?.id) return;
-    const detailPath = buildProductDetailPath(selectedProduct);
+    const detailPath = buildProductDetailPath(selectedProduct, { inventory, shopId: activeStorefrontShopId });
     if (!detailPath) return;
     const url = `${window.location.origin}${detailPath}`;
     try {
@@ -1230,7 +1233,23 @@ function App() {
         <main className="storefront-route-status" role="status" aria-live="polite">
           <h1>{chinese ? "正在载入商品…" : "Loading product…"}</h1>
         </main>
-      ) : routeProductId && (productRouteStatus === "not-found" || productRouteStatus === "ambiguous") ? (
+      ) : routeProductId && productRouteStatus === "ambiguous" ? (
+        <main className="storefront-route-status" role="status" aria-live="polite">
+          <h1>{chinese ? "同一来源商品存在多个记录" : "Multiple source records found"}</h1>
+          <p>{chinese ? "请选择要打开的商品：" : "Choose a product record:"}</p>
+          {ambiguousProducts.map((product) => (
+            <button
+              type="button"
+              className="locale"
+              key={String(product.id)}
+              onClick={() => openProduct(product)}
+            >
+              {product.name || String(product.id)} — {String(product.id)}
+            </button>
+          ))}
+          <button type="button" onClick={showProductList}>{chinese ? "返回商品列表" : "Back to products"}</button>
+        </main>
+      ) : routeProductId && productRouteStatus === "not-found" ? (
         <main className="storefront-route-status" role="status" aria-live="polite">
           <h1>{chinese ? "商品不存在" : "Product not found"}</h1>
           <p>{chinese ? "该商品不存在或不属于当前店铺。" : "This product does not exist or does not belong to this shop."}</p>
