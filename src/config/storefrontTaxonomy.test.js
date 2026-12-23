@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { canonicalizeBrand, getBrandOverrideKey, getStorefrontBrands, identifyProductBrand } from "./storefrontTaxonomy.js";
 
 test("Air Jordan aliases normalize case and spacing", () => {
-  for (const name of ["AJ hoodie", "aj hoodie", "Aj hoodie", "AIR JORDAN 1", "Air   Jordan tee"]) {
+  for (const name of ["AIR JORDAN 1", "Air   Jordan tee"]) {
     assert.equal(identifyProductBrand({ name }), "Air Jordan");
   }
 });
@@ -20,7 +20,7 @@ test("explicit brand and manual override take precedence", () => {
 
 test("Brands A-Z counts only live products belonging to the requested shop", () => {
   const products = [
-    { id: 1, shopId: "alpha", name: "AJ hoodie", status: "Live" },
+    { id: 1, shopId: "alpha", name: "Air Jordan hoodie", status: "Live" },
     { id: 2, shopId: "alpha", name: "Air Jordan 1", status: "Live" },
     { id: 1, shopId: "beta", name: "Dior bag", status: "Live" },
     { id: 3, shopId: "alpha", name: "Nike shoes", status: "Draft" },
@@ -48,7 +48,7 @@ test("YSL variants canonicalize to one brand and remain in Y", () => {
 });
 
 test("unknown explicit brands remain visible instead of being discarded", () => {
-  assert.equal(identifyProductBrand({ name: "Ordinary jacket", brand: "A New Boutique" }), "A New Boutique");
+  assert.equal(identifyProductBrand({ name: "Ordinary jacket", brand: "A New Boutique" }), "");
   assert.equal(canonicalizeBrand("  Local-Brand   01 "), "Local Brand 01");
 });
 
@@ -60,8 +60,61 @@ test("YSL and unknown brand counts stay shop-scoped and update from inventory", 
     { id: 4, shopId: "beta", name: "Saint Laurent shoes", status: "Live" },
   ];
   assert.deepEqual(getStorefrontBrands(products, "alpha"), [
-    { name: "Local Brand", count: 1 },
     { name: "Saint Laurent", count: 2 },
   ]);
   assert.deepEqual(getStorefrontBrands(products, "beta"), [{ name: "Saint Laurent", count: 1 }]);
+});
+
+
+test("new high-confidence brands match full names", () => {
+  assert.equal(identifyProductBrand({ name: "Moncler Down Jacket" }), "Moncler");
+  assert.equal(identifyProductBrand({ name: "Stone Island sweatshirt" }), "Stone Island");
+  assert.equal(identifyProductBrand({ name: "Stussy Jacket" }), "Stussy");
+  assert.equal(identifyProductBrand({ name: "Corteiz Track Set" }), "Corteiz");
+  assert.equal(identifyProductBrand({ name: "Maison Margiela Tee" }), "Maison Margiela");
+  assert.equal(identifyProductBrand({ name: "Off-White T-shirt" }), "Off-White");
+  assert.equal(identifyProductBrand({ name: "Canada Goose Down Jacket" }), "Canada Goose");
+  assert.equal(identifyProductBrand({ name: "Alexander McQueen shoes" }), "Alexander McQueen");
+  assert.equal(identifyProductBrand({ name: "PUMA shoes" }), "Puma");
+  assert.equal(identifyProductBrand({ name: "UGG Snow Boots" }), "UGG");
+});
+
+test("ambiguous short aliases do not match alone", () => {
+  assert.equal(identifyProductBrand({ name: "LV shaped bag" }), "");
+  assert.equal(identifyProductBrand({ name: "NB sports bag" }), "");
+  assert.equal(identifyProductBrand({ name: "TNF jacket" }), "");
+  assert.equal(identifyProductBrand({ name: "AJ shoes" }), "");
+  assert.equal(identifyProductBrand({ name: "UA training set" }), "");
+  assert.equal(identifyProductBrand({ name: "MCQ shirt" }), "");
+  assert.equal(identifyProductBrand({ name: "Champion target" }), "");
+});
+
+test("IP automotive and ordinary words stay unrecognized", () => {
+  assert.equal(identifyProductBrand({ name: "Spider-Man Helmet" }), "");
+  assert.equal(identifyProductBrand({ name: "Lamborghini Countach model" }), "");
+  assert.equal(identifyProductBrand({ name: "Porsche 911 GT3 RS supercar" }), "");
+  assert.equal(identifyProductBrand({ name: "Eiffel Tower model" }), "");
+  assert.equal(identifyProductBrand({ name: "Tuxedo cat" }), "");
+  assert.equal(identifyProductBrand({ name: "Winning Boxing Champion Target" }), "");
+});
+
+test("unknown brand fields are not promoted to formal brands", () => {
+  assert.equal(identifyProductBrand({ name: "ordinary product", brand: "A New Boutique" }), "");
+  assert.equal(identifyProductBrand({ name: "ordinary product", brand: "LV" }), "");
+});
+
+test("Louis Vuitton, North Face and YSL full-name aliases remain canonical", () => {
+  assert.equal(identifyProductBrand({ name: "Louis Vuitton bag" }), "Louis Vuitton");
+  assert.equal(identifyProductBrand({ name: "The North Face jacket" }), "The North Face");
+  assert.equal(identifyProductBrand({ name: "YSL leather bag" }), "Saint Laurent");
+});
+
+test("duplicate inventory rows do not inflate storefront brand counts", () => {
+  const products = [
+    { id: 101, shopId: "alpha", name: "Nike shoes", status: "Live" },
+    { id: 101, shopId: "alpha", name: "Nike shoes", status: "Live" },
+    { id: 101, shopId: "beta", name: "Nike shoes", status: "Live" },
+  ];
+  assert.deepEqual(getStorefrontBrands(products, "alpha"), [{ name: "Nike", count: 1 }]);
+  assert.deepEqual(getStorefrontBrands(products, "beta"), [{ name: "Nike", count: 1 }]);
 });
