@@ -10,6 +10,7 @@ import {
 } from "./config/storefrontTaxonomy.js";
 import { getStoreSubdomain, resolveStorefrontShop, STOREFRONT_DOMAIN } from "./utils/storefrontResolver.js";
 import { buildProductDetailPath, normalizeProductSourceFields, resolveProductRouteMatch } from "./utils/productSourceIdentity.js";
+import { mergeSkuVariants, normalizeSkuVariants } from "./utils/skuNormalize.js";
 
 const products = [
   {
@@ -367,7 +368,7 @@ function App() {
     if (routeMatch.status === "found") {
       setSelectedProduct(routeMatch.product);
       setAmbiguousProducts([]);
-      setSkuVariants(Array.isArray(routeMatch.product?.skus) ? routeMatch.product.skus : []);
+      setSkuVariants(normalizeSkuVariants(routeMatch.product?.skus));
       setProductRouteStatus("found");
     } else {
       setSelectedProduct(null);
@@ -863,7 +864,7 @@ function App() {
     setSelectedSkuSpecs({});
     setSelectedStyleImage("");
     setFailedSkuImages(new Set());
-    setSkuVariants(Array.isArray(product?.skus) ? product.skus : []);
+    setSkuVariants(normalizeSkuVariants(product?.skus));
     setSkuLoading(false);
     setSelectedProduct(product);
   };
@@ -956,11 +957,12 @@ function App() {
         if (!response.ok) throw new Error("SKU detail loading failed");
         const data = await response.json();
         if (!cancelled) {
-          setSkuVariants(Array.isArray(data?.product?.skus) ? data.product.skus : []);
+          const incomingSkus = normalizeSkuVariants(data?.product?.skus);
+          setSkuVariants((existing) => mergeSkuVariants(existing, incomingSkus));
         }
       } catch {
         if (!cancelled) {
-          setSkuVariants(Array.isArray(selectedProduct?.skus) ? selectedProduct.skus : []);
+          setSkuVariants(normalizeSkuVariants(selectedProduct?.skus));
         }
       } finally {
         if (!cancelled) setSkuLoading(false);
@@ -1339,7 +1341,11 @@ function App() {
                     </button>
                   ))}
                 </div>
-              ) : null}
+              ) : (Array.isArray(skuVariants) && skuVariants.length === 0 ? (
+                <p className="sku-loading" role="status">
+                  {chinese ? "该商品暂无可选规格" : "This product has no selectable SKU options"}
+                </p>
+              ) : null)}
               <div className="agent-links">
                 <p>{chinese ? "选择代理购买" : "Choose an agent"}</p>
                 {activePurchaseAgent && (
