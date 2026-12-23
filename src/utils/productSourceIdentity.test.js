@@ -36,3 +36,27 @@ test('explicit source fields are reused before URL derivation', () => {
     sourcePlatform: 'weidian', sourceProductId: '123',
   });
 });
+
+
+test('keeps duplicate source records ambiguous', () => {
+  const inventory = [
+    { id: '179240381135100', shopId: 'lixx', status: 'Live', weidian_url: 'https://weidian.com/item.html?itemID=7748606280' },
+    { id: 'd587223e-fa19-47ba-96ef-f486c30f4d40', shopId: 'lixx', status: 'Live', weidian_url: 'https://weidian.com/item.html?itemID=7748606280' },
+  ];
+  const result = resolveProductRouteMatch({ inventory, shopId: 'lixx', routeKey: 'weidian-7748606280' });
+  assert.equal(result.status, 'ambiguous');
+  assert.equal(result.matches.length, 2);
+});
+
+test('extracts alternate and encoded Weidian link formats', () => {
+  assert.equal(extractWeidianItemId('https://weidian.com/item.html?itemID%3D7748606280'), '7748606280');
+  assert.equal(extractWeidianItemId('https://weidian.com/item/7748606280'), '7748606280');
+});
+
+test('duplicate source cards fall back to database ID route', () => {
+  const inventory = [
+    { id: '179240381135100', shopId: 'lixx', status: 'Live', weidian_url: 'https://weidian.com/item.html?itemID=7748606280' },
+    { id: 'd587223e-fa19-47ba-96ef-f486c30f4d40', shopId: 'lixx', status: 'Live', weidian_url: 'https://weidian.com/item.html?itemID=7748606280' },
+  ];
+  assert.equal(buildProductDetailPath(inventory[0], { inventory, shopId: 'lixx' }), '/product/179240381135100');
+});
