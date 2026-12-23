@@ -267,6 +267,25 @@ h1 {
 }
 .detail-image {
   position: relative;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  height: auto;
+  aspect-ratio: 1 / 1;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid #ddd;
+  background: #fff;
+}
+.detail-image > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  object-position: center;
 }
 .product-image {
   height: auto;
@@ -631,19 +650,29 @@ h1 {
   margin-top: 14px;
 }
 .detail-image {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  height: auto;
+  aspect-ratio: 1 / 1;
   display: grid;
   place-items: center;
-  min-height: 620px;
+  overflow: hidden;
   border: 1px solid #ddd;
   background: #fff;
 }
-.detail-image img {
+.detail-image > img {
+  display: block;
   width: 100%;
   height: 100%;
-  max-height: 620px;
+  max-width: 100%;
+  max-height: 100%;
   object-fit: contain;
+  object-position: center;
 }
 .detail-info {
+  min-width: 0;
   border: 1px solid #ddd;
   padding: 25px 22px;
 }
