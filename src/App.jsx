@@ -9,6 +9,7 @@ import {
   identifyProductBrand,
 } from "./config/storefrontTaxonomy.js";
 import { getStoreSubdomain, resolveStorefrontShop, STOREFRONT_DOMAIN } from "./utils/storefrontResolver.js";
+import { buildProductDetailPath, normalizeProductSourceFields, resolveProductRouteMatch } from "./utils/productSourceIdentity.js";
 
 const products = [
   {
@@ -257,8 +258,8 @@ function App() {
   const [inventory, setInventory] = useState(() => {
     const stored = localStorage.getItem("north-form-inventory");
     return stored
-      ? JSON.parse(stored).map((product) => ({ ...product, priceCurrency: product.priceCurrency || (product.id <= 8 ? "USD" : "CNY") }))
-      : products.map((product, index) => ({
+      ? JSON.parse(stored).map((product) => normalizeProductSourceFields({ ...product, priceCurrency: product.priceCurrency || (product.id <= 8 ? "USD" : "CNY") }))
+      : products.map((product, index) => normalizeProductSourceFields({
           ...product,
           priceCurrency: "USD",
           status: index === 3 ? "Draft" : "Live",
@@ -357,18 +358,18 @@ function App() {
       setProductRouteStatus("loading");
       return;
     }
-    const matchedProduct = inventory.find((product) =>
-      product?.status !== "Draft" &&
-      String(product?.shopId || "main") === String(activeStorefrontShopId) &&
-      String(product?.id ?? "") === String(routeProductId)
-    );
-    if (matchedProduct) {
-      setSelectedProduct(matchedProduct);
-      setSkuVariants(Array.isArray(matchedProduct?.skus) ? matchedProduct.skus : []);
+    const routeMatch = resolveProductRouteMatch({
+      inventory,
+      shopId: activeStorefrontShopId,
+      routeKey: routeProductId,
+    });
+    if (routeMatch.status === "found") {
+      setSelectedProduct(routeMatch.product);
+      setSkuVariants(Array.isArray(routeMatch.product?.skus) ? routeMatch.product.skus : []);
       setProductRouteStatus("found");
     } else {
       setSelectedProduct(null);
-      setProductRouteStatus("not-found");
+      setProductRouteStatus(routeMatch.status === "ambiguous" ? "ambiguous" : "not-found");
     }
   }, [activeStorefrontShopId, dataLoading, inventory, routeProductId]);
 
@@ -476,7 +477,7 @@ function App() {
           await saveSharedData(shops, inventory);
         } else {
           setShops(data.shops);
-          setInventory(data.products);
+          setInventory(data.products.map(normalizeProductSourceFields));
           localStorage.setItem("north-form-shops", JSON.stringify(data.shops));
           localStorage.setItem("north-form-inventory", JSON.stringify(data.products));
         }
@@ -630,7 +631,7 @@ function App() {
     const imported = rows
       .slice(1)
       .filter((row) => row[headerIndexes.name] && row[headerIndexes.price])
-      .map((row, index) => ({
+      .map((row, index) => normalizeProductSourceFields({
         id: Date.now() + index,
         shopId: selectedStore || "main",
         name: String(row[headerIndexes.name] || row[0]).trim(),
@@ -849,11 +850,12 @@ function App() {
   };
   const openProduct = (product) => {
     if (!product?.id) return;
-    const routeId = encodeURIComponent(String(product.id));
-    window.history.pushState({}, "", `/product/${routeId}`);
-    setViewPath(`/product/${routeId}`);
+    const detailPath = buildProductDetailPath(product);
+    if (!detailPath) return;
+    window.history.pushState({}, "", detailPath);
+    setViewPath(detailPath);
     setStorefrontPage("product");
-    setRouteProductId(String(product.id));
+    setRouteProductId(detailPath.replace(/^\/product\//, ""));
     setProductRouteStatus("found");
     setSelectedSkuSpecs({});
     setSelectedStyleImage("");
@@ -874,7 +876,9 @@ function App() {
 
   const copyProductLink = async () => {
     if (!selectedProduct?.id) return;
-    const url = `${window.location.origin}/product/${encodeURIComponent(String(selectedProduct.id))}`;
+    const detailPath = buildProductDetailPath(selectedProduct);
+    if (!detailPath) return;
+    const url = `${window.location.origin}${detailPath}`;
     try {
       if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(url);
       else {
@@ -1226,7 +1230,7 @@ function App() {
         <main className="storefront-route-status" role="status" aria-live="polite">
           <h1>{chinese ? "正在载入商品…" : "Loading product…"}</h1>
         </main>
-      ) : routeProductId && productRouteStatus === "not-found" ? (
+      ) : routeProductId && (productRouteStatus === "not-found" || productRouteStatus === "ambiguous") ? (
         <main className="storefront-route-status" role="status" aria-live="polite">
           <h1>{chinese ? "商品不存在" : "Product not found"}</h1>
           <p>{chinese ? "该商品不存在或不属于当前店铺。" : "This product does not exist or does not belong to this shop."}</p>
