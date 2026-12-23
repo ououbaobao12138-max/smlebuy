@@ -1609,7 +1609,7 @@ footer span:first-child {
     gap: 12px;
   }
   .detail-image {
-    min-height: 380px;
+    min-height: 0;
   }
   .detail-info {
     padding: 20px 16px;
