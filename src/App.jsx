@@ -8,7 +8,7 @@ import {
   getStorefrontBrands,
   identifyProductBrand,
 } from "./config/storefrontTaxonomy.js";
-import { resolveStorefrontShop, STOREFRONT_DOMAIN } from "./utils/storefrontResolver.js";
+import { getStoreSubdomain, resolveStorefrontShop, STOREFRONT_DOMAIN } from "./utils/storefrontResolver.js";
 
 const products = [
   {
@@ -235,6 +235,12 @@ const formatProductPrice = (product, currency) => {
 };
 const PRODUCTS_PER_PAGE = 30;
 
+const parseProductRoute = (pathname) => {
+  const match = String(pathname || '').match(/^\/product\/([^/]+)\/?$/);
+  if (!match) return '';
+  try { return decodeURIComponent(match[1]); } catch { return ''; }
+};
+
 function App() {
   const [activeCategory, setActiveCategory] = useState("All products");
   const [selectedBrand, setSelectedBrand] = useState("");
@@ -283,6 +289,9 @@ function App() {
   const [targetAgent, setTargetAgent] = useState("kakobuy");
   const [convertedUrl, setConvertedUrl] = useState("");
   const [selectedProduct, setSelectedProduct] = useState(null);
+  const [routeProductId, setRouteProductId] = useState(() => parseProductRoute(window.location.pathname));
+  const [productRouteStatus, setProductRouteStatus] = useState(() => parseProductRoute(window.location.pathname) ? 'loading' : 'idle');
+  const [copiedProductLink, setCopiedProductLink] = useState(false);
   const [lightboxImage, setLightboxImage] = useState(null);
   const [agentUrls, setAgentUrls] = useState({});
   const [skuVariants, setSkuVariants] = useState([]);
@@ -338,6 +347,30 @@ function App() {
   const activeStorefrontShopId = storefrontResolution.status === "resolved"
     ? storefrontResolution.shopId
     : "";
+
+  useEffect(() => {
+    if (!routeProductId) {
+      setProductRouteStatus("idle");
+      return;
+    }
+    if (dataLoading || !activeStorefrontShopId) {
+      setProductRouteStatus("loading");
+      return;
+    }
+    const matchedProduct = inventory.find((product) =>
+      product?.status !== "Draft" &&
+      String(product?.shopId || "main") === String(activeStorefrontShopId) &&
+      String(product?.id ?? "") === String(routeProductId)
+    );
+    if (matchedProduct) {
+      setSelectedProduct(matchedProduct);
+      setSkuVariants(Array.isArray(matchedProduct?.skus) ? matchedProduct.skus : []);
+      setProductRouteStatus("found");
+    } else {
+      setSelectedProduct(null);
+      setProductRouteStatus("not-found");
+    }
+  }, [activeStorefrontShopId, dataLoading, inventory, routeProductId]);
 
   const languages = [
     "English",
@@ -433,7 +466,10 @@ function App() {
     const loadSharedData = async () => {
       try {
         setDataLoading(true);
-        const response = await fetch("/api/data");
+        const subdomain = getStoreSubdomain(window.location.hostname);
+        const response = await fetch(subdomain
+          ? `/api/data?shop=${encodeURIComponent(subdomain)}`
+          : "/api/data");
         if (!response.ok) throw new Error("共享数据服务暂不可用。");
         const data = await response.json();
         if (!data.initialized && inventory.length) {
@@ -456,12 +492,30 @@ function App() {
   useEffect(() => {
     const handlePopState = () => {
       const pathname = window.location.pathname;
+      const routeId = parseProductRoute(pathname);
       setViewPath(pathname);
-      if (pathname !== "/admin") {
-        setStorefrontPage(pathname === "/" ? "home" : pathname === "/brands" ? "brands" : "product");
+      setRouteProductId(routeId);
+      if (pathname === "/admin") {
+        setStorefrontPage("home");
+        setProductRouteStatus("idle");
+        setSelectedProduct(null);
+        return;
+      }
+      if (routeId) {
+        setStorefrontPage("product");
+        setProductRouteStatus("loading");
+        setSelectedProduct(null);
+      } else if (pathname === "/brands") {
+        setStorefrontPage("brands");
+        setProductRouteStatus("idle");
+        setSelectedProduct(null);
+      } else {
+        setStorefrontPage(pathname === "/" ? "home" : "product");
+        setProductRouteStatus("idle");
         setSelectedProduct(null);
       }
     };
+    handlePopState();
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
   }, []);
@@ -763,6 +817,9 @@ function App() {
   const switchView = (admin) => {
     window.history.pushState({}, "", admin ? "/admin" : "/");
     setViewPath(admin ? "/admin" : "/");
+    setRouteProductId("");
+    setProductRouteStatus("idle");
+    setSelectedProduct(null);
   };
   const switchStorefrontPage = (page) => {
     const pathname = page === "product" ? "/product" : page === "brands" ? "/brands" : "/";
@@ -771,6 +828,8 @@ function App() {
     window.history.pushState({}, "", `${url.pathname}${url.search}${url.hash}`);
     setViewPath(pathname);
     setStorefrontPage(page);
+    setRouteProductId("");
+    setProductRouteStatus("idle");
     setSelectedProduct(null);
   };
   const showAllStorefrontProducts = () => {
@@ -789,12 +848,50 @@ function App() {
     setStorefrontShopId(shopId);
   };
   const openProduct = (product) => {
+    if (!product?.id) return;
+    const routeId = encodeURIComponent(String(product.id));
+    window.history.pushState({}, "", `/product/${routeId}`);
+    setViewPath(`/product/${routeId}`);
+    setStorefrontPage("product");
+    setRouteProductId(String(product.id));
+    setProductRouteStatus("found");
     setSelectedSkuSpecs({});
     setSelectedStyleImage("");
     setFailedSkuImages(new Set());
     setSkuVariants(Array.isArray(product?.skus) ? product.skus : []);
     setSkuLoading(false);
     setSelectedProduct(product);
+  };
+
+  const showProductList = () => {
+    window.history.pushState({}, "", "/product");
+    setViewPath("/product");
+    setStorefrontPage("product");
+    setRouteProductId("");
+    setProductRouteStatus("idle");
+    setSelectedProduct(null);
+  };
+
+  const copyProductLink = async () => {
+    if (!selectedProduct?.id) return;
+    const url = `${window.location.origin}/product/${encodeURIComponent(String(selectedProduct.id))}`;
+    try {
+      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(url);
+      else {
+        const input = document.createElement("textarea");
+        input.value = url;
+        input.style.position = "fixed";
+        input.style.opacity = "0";
+        document.body.appendChild(input);
+        input.select();
+        document.execCommand("copy");
+        input.remove();
+      }
+      setCopiedProductLink(true);
+      window.setTimeout(() => setCopiedProductLink(false), 1600);
+    } catch {
+      setCopiedProductLink(false);
+    }
   };
   const selectDefaultAgent = (agentValue) => {
     if (!SUPPORTED_AGENTS.some((agent) => agent.value === agentValue)) return;
@@ -1125,16 +1222,29 @@ function App() {
         </div>
       </header>
 
-      {selectedProduct ? (
+      {routeProductId && productRouteStatus === "loading" ? (
+        <main className="storefront-route-status" role="status" aria-live="polite">
+          <h1>{chinese ? "正在载入商品…" : "Loading product…"}</h1>
+        </main>
+      ) : routeProductId && productRouteStatus === "not-found" ? (
+        <main className="storefront-route-status" role="status" aria-live="polite">
+          <h1>{chinese ? "商品不存在" : "Product not found"}</h1>
+          <p>{chinese ? "该商品不存在或不属于当前店铺。" : "This product does not exist or does not belong to this shop."}</p>
+          <button type="button" onClick={showProductList}>{chinese ? "返回商品列表" : "Back to products"}</button>
+        </main>
+      ) : selectedProduct ? (
         <main className="product-detail-page">
           <button
             className="back-button"
-            onClick={() => setSelectedProduct(null)}
+            onClick={showProductList}
             aria-label="返回商品列表"
           >
             ←
           </button>
           <div className="detail-locale">
+            <button className="locale" type="button" onClick={copyProductLink}>
+              {copiedProductLink ? (chinese ? "链接已复制" : "Link copied") : (chinese ? "复制链接" : "Copy link")}
+            </button>
             <button className="locale" onClick={() => setLocaleOpen(true)}>
               {isAdmin ? "简体中文" : language} / {currency}
             </button>
