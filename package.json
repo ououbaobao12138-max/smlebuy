@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "oxlint",
-    "test": "node --test src/config/storefrontTaxonomy.test.js src/utils/storefrontResolver.test.js",
+    "test": "node --test src/config/storefrontTaxonomy.test.js src/utils/storefrontResolver.test.js src/utils/productSourceIdentity.test.js",
     "test:taxonomy": "node --test src/config/storefrontTaxonomy.test.js",
     "preview": "vite preview"
   },
