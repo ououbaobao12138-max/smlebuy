@@ -213,3 +213,35 @@ export function getSkuAvailability(product, variants, requestFailed = false) {
   if (requestFailed) return 'error';
   return 'unknown';
 }
+
+export function getSkuStyleImages(value) {
+  const styleNames = new Set([
+    '款式', '颜色', 'colour', 'color', 'style', '款式颜色', 'color classification',
+  ]);
+  const excludedNames = new Set([
+    'specifications', 'size', '尺码', 'suitable height', 'height', '身高',
+    'weight', '体重', '重量', 'frame type', '组合形式', 'combination form',
+  ]);
+  const options = [];
+  const seenValues = new Set();
+  const seenImages = new Set();
+
+  for (const sku of normalizeSkuVariants(value)) {
+    const styleSpec = (sku.specs || []).find((spec) => {
+      const name = String(spec.name || '').trim().toLowerCase();
+      return styleNames.has(name) && !excludedNames.has(name);
+    });
+    if (!styleSpec) continue;
+
+    const styleValue = String(styleSpec.value || '').trim();
+    const skuImage = String(styleSpec.image || sku.image || '').trim();
+    if (!skuImage) continue;
+
+    const key = styleValue || skuImage;
+    if (seenValues.has(key) || seenImages.has(skuImage)) continue;
+    seenValues.add(key);
+    seenImages.add(skuImage);
+    options.push({ value: styleValue, image: skuImage });
+  }
+  return options;
+}
