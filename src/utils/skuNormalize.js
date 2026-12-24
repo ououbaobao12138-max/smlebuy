@@ -102,11 +102,8 @@ export function normalizeSkuVariants(value, inheritedAttributes = []) {
     const id = String(rawId ?? '').trim();
     const imageValue = sku.image || sku.img || sku.pic || sku.imageUrl || '';
     const image = String(typeof imageValue === 'object' ? imageValue.url || imageValue.src || '' : imageValue).trim();
-    if (!name && !specs.length && !image) return result;
+    if (!id && !name && !specs.length && !image) return result;
     const key = id || `${name || 'sku'}::${specs.map((spec) => `${spec.name}:${spec.value}`).join('|')}::${image}`;
-    if (seen.has(key)) return result;
-    seen.add(key);
-
     const parseNumber = (raw) => {
       if (raw == null || (typeof raw === 'string' && !raw.trim())) return undefined;
       const parsed = Number(raw);

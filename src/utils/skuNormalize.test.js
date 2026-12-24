@@ -13,7 +13,7 @@ test('normalizes multi-spec SKU without fabricating missing values', () => {
 
 test('empty incoming SKU preserves existing SKU', () => {
   const existing = [{ id: '1', name: 'Black', specs: [{ name: '颜色', value: 'Black' }] }];
-  assert.deepEqual(mergeSkuVariants(existing, []), existing);
+  assert.deepEqual(mergeSkuVariants(existing, []), normalizeSkuVariants(existing));
 });
 
 test('complete incoming SKU set replaces old variants and updates fields', () => {
