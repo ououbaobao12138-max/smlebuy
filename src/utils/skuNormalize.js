@@ -130,6 +130,13 @@ function skuKey(sku) {
   return String(sku.id || '').trim() || `${sku.name || ''}::${sku.specs.map((spec) => `${spec.name}:${spec.value}`).join('|')}`;
 }
 
+function skuSetCompleteness(skus) {
+  return skus.reduce((score, sku) => score +
+    sku.specs.length +
+    ['id', 'name', 'image', 'price', 'priceCny', 'stock'].filter((field) => sku[field] != null).length,
+  0);
+}
+
 function mergeSku(existing, incoming) {
   const mergedSpecs = [...existing.specs];
   for (const spec of incoming.specs) {
@@ -157,7 +164,9 @@ export function mergeSkuVariants(existingValue, incomingValue) {
   if (!existing.length) return incoming;
 
   const existingByKey = new Map(existing.map((sku) => [skuKey(sku), sku]));
-  if (incoming.length < existing.length) {
+  const isStructurallyLessComplete = incoming.length < existing.length ||
+    skuSetCompleteness(incoming) < skuSetCompleteness(existing);
+  if (isStructurallyLessComplete) {
     return existing.map((sku) => {
       const partial = incoming.find((candidate) => skuKey(candidate) === skuKey(sku));
       return partial ? mergeSku(sku, partial) : sku;

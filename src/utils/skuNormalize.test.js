@@ -42,6 +42,20 @@ test('partial incoming SKU set does not replace the complete old set', () => {
   assert.equal(merged[0].stock, 0);
 });
 
+test('same-count incoming set with fewer specification fields preserves old set', () => {
+  const existing = [
+    { id: '1', name: 'Red / M', image: 'https://img/red.jpg', stock: 5, specs: [{ name: '颜色', value: 'Red' }, { name: '尺码', value: 'M' }] },
+    { id: '2', name: 'Blue / L', stock: 4, specs: [{ name: '颜色', value: 'Blue' }, { name: '尺码', value: 'L' }] },
+  ];
+  const merged = mergeSkuVariants(existing, [
+    { id: 'new-1', name: 'Red', specs: [{ name: '颜色', value: 'Red' }] },
+    { id: 'new-2', name: 'Blue', specs: [{ name: '颜色', value: 'Blue' }] },
+  ]);
+  assert.deepEqual(merged.map((sku) => sku.id), ['1', '2']);
+  assert.equal(merged[0].specs.length, 2);
+  assert.equal(merged[0].image, 'https://img/red.jpg');
+});
+
 test('same-ID incomplete incoming fields preserve old price stock image and specs', () => {
   const existing = [{
     id: 'sku-1',
