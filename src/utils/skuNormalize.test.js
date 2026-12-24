@@ -98,6 +98,15 @@ test('supports wrapped Weidian SKU maps and keeps source IDs', () => {
   assert.equal(skus[0].stock, 2);
 });
 
+test('preserves string SKU option values and their map IDs', () => {
+  const skus = normalizeSkuVariants({ sku: { 'raw-size-id': '42' } });
+  assert.equal(skus.length, 1);
+  assert.equal(skus[0].id, 'raw-size-id');
+  assert.equal(skus[0].name, '42');
+  assert.equal(skus[0].price, undefined);
+  assert.equal(skus[0].stock, undefined);
+});
+
 test('resolves Weidian attr_ids using source attribute values without inventing fields', () => {
   const skus = normalizeSkuVariants({
     skuInfo: {

@@ -45,6 +45,16 @@ export function normalizeSkuVariants(value, inheritedAttributes = []) {
   }
   const seen = new Map();
   return entries.reduce((result, [sourceId, sku]) => {
+    if (typeof sku === 'string') {
+      const name = sku.trim();
+      if (!name) return result;
+      const id = String(sourceId || '').trim();
+      const key = id || name;
+      if (seen.has(key)) return result;
+      seen.set(key, result.length);
+      result.push({ ...(id ? { id } : {}), name, value: name, specs: [] });
+      return result;
+    }
     if (!sku || typeof sku !== 'object') return result;
     const rawSpecs = sku.specs || sku.attributes || sku.attrs || sku.properties || sku.props;
     let specs = normalizeSkuSpecs(rawSpecs);
