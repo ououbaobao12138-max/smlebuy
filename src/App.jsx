@@ -10,7 +10,7 @@ import {
 } from "./config/storefrontTaxonomy.js";
 import { getStoreSubdomain, resolveStorefrontShop, STOREFRONT_DOMAIN } from "./utils/storefrontResolver.js";
 import { buildProductDetailPath, normalizeProductSourceFields, resolveProductRouteMatch } from "./utils/productSourceIdentity.js";
-import { getSkuAvailability, getSkuSpecGroups, mergeSkuVariants, normalizeSkuVariants } from "./utils/skuNormalize.js";
+import { getSkuAvailability, getSkuStyleImages, mergeSkuVariants, normalizeSkuVariants } from "./utils/skuNormalize.js";
 
 const products = [
   {
@@ -1130,17 +1130,9 @@ function App() {
     if (!localeOpen) setSettingsAgentOpen(false);
   }, [localeOpen]);
 
-  const skuSpecGroups = getSkuSpecGroups(skuVariants);
-  const selectedSkuEntries = Object.entries(selectedSkuSpecs);
-  const selectedSkuMatch = selectedSkuEntries.length ? skuVariants.find((sku) => selectedSkuEntries.every(([specName, specValue]) => {
-    const spec = sku.specs.find((candidate) => candidate.name === specName);
-    const value = spec?.value || (specName === "规格" ? sku.name : "");
-    return value === specValue;
-  })) : null;
-  const selectedSku = selectedSkuMatch || (selectedSkuEntries.length ? null : skuVariants[0]);
-  const selectedSkuImageCandidate = selectedStyleImage || selectedSku?.image || selectedSku?.specs?.find((spec) => spec.image)?.image || "";
+  const skuStyleImages = getSkuStyleImages(skuVariants);
+  const selectedSkuImageCandidate = selectedStyleImage || skuStyleImages[0]?.image || "";
   const selectedSkuImage = failedSkuImages.has(selectedSkuImageCandidate) ? "" : selectedSkuImageCandidate;
-
   const availablePurchaseAgents = SUPPORTED_AGENTS.filter((agent) => Boolean(agentUrls[agent.value]));
   const defaultAgentInfo = SUPPORTED_AGENTS.find((agent) => agent.value === defaultAgent) || SUPPORTED_AGENTS[0];
   const activePurchaseAgent =
@@ -1288,38 +1280,31 @@ function App() {
               </strong>
               {skuLoading ? (
                 <p className="sku-loading">Loading SKU options...</p>
-              ) : skuSpecGroups.length > 0 ? (
-                <div className="detail-sku-options" aria-label={chinese ? "商品规格" : "Product options"}>
-                  {skuSpecGroups.map((group) => (
-                    <fieldset className="sku-option-group" key={group.name}>
-                      <legend>{group.name}</legend>
-                      <div className="sku-option-list">
-                        {group.options.map((option) => {
-                          const isSelected = selectedSkuSpecs[group.name] === option.value;
-                          return (
-                            <button
-                              type="button"
-                              className={`sku-option${isSelected ? " selected" : ""}`}
-                              aria-pressed={isSelected}
-                              key={`${group.name}:${option.value}`}
-                              onClick={() => {
-                                setSelectedSkuSpecs((current) => ({ ...current, [group.name]: option.value }));
-                                setSelectedStyleImage(option.image || "");
-                              }}
-                            >
-                              {option.image && !failedSkuImages.has(option.image) && (
-                                <img
-                                  src={option.image}
-                                  alt=""
-                                  onError={() => setFailedSkuImages((current) => new Set(current).add(option.image))}
-                                />
-                              )}
-                              <span>{option.value}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </fieldset>
+              ) : skuStyleImages.length > 0 ? (
+                <div className="detail-sku-options sku-style-thumbnails" aria-label="Product styles">
+                  {skuStyleImages.filter((option) => !failedSkuImages.has(option.image)).map((option) => (
+                    <button
+                      type="button"
+                      className={`sku-style-thumbnail${selectedSkuImage === option.image ? " selected" : ""}`}
+                      aria-label="Show this product style"
+                      aria-pressed={selectedSkuImage === option.image}
+                      key={option.value || option.image}
+                      onClick={() => setSelectedStyleImage(option.image)}
+                    >
+                      <img
+                        src={option.image}
+                        alt=""
+                        onError={(event) => {
+                          event.currentTarget.onerror = null;
+                          event.currentTarget.closest(".sku-style-thumbnail")?.style.setProperty("display", "none");
+                          setFailedSkuImages((current) => {
+                            const next = new Set(current);
+                            next.add(option.image);
+                            return next;
+                          });
+                        }}
+                      />
+                    </button>
                   ))}
                 </div>
               ) : skuAvailability === "none" ? (

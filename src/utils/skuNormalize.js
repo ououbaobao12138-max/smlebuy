@@ -213,3 +213,37 @@ export function getSkuAvailability(product, variants, requestFailed = false) {
   if (requestFailed) return 'error';
   return 'unknown';
 }
+
+export function getSkuStyleImages(value) {
+  const styleNames = new Set([
+    '\u6b3e\u5f0f', '\u989c\u8272', 'colour', 'color', 'style', '\u6b3e\u5f0f\u989c\u8272', 'color classification',
+  ]);
+  const excludedNames = new Set([
+    'specifications', 'size', '\u5c3a\u7801', 'suitable height', 'height', '\u8eab\u9ad8',
+    'weight', '\u4f53\u91cd', '\u91cd\u91cf', 'frame type', '\u7ec4\u5408\u5f62\u5f0f', 'combination form',
+  ]);
+  const options = [];
+  const seenValues = new Set();
+  const seenImages = new Set();
+
+  for (const sku of normalizeSkuVariants(value)) {
+    let styleSpec = (sku.specs || []).find((spec) => {
+      const name = String(spec.name || '').trim().toLowerCase();
+      return styleNames.has(name) && !excludedNames.has(name);
+    });
+    if (!styleSpec) {
+      styleSpec = (sku.specs || []).find((spec) => String(spec.image || '').trim()) || null;
+    }
+
+    const skuImage = String(styleSpec?.image || sku.image || '').trim();
+    if (!skuImage) continue;
+
+    const styleValue = String(styleSpec?.value || sku.name || '').trim();
+    const key = styleValue || skuImage;
+    if (seenValues.has(key) || seenImages.has(skuImage)) continue;
+    seenValues.add(key);
+    seenImages.add(skuImage);
+    options.push({ value: styleValue, image: skuImage });
+  }
+  return options;
+}
