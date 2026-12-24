@@ -89,7 +89,7 @@ async function convertLink(originalUrl, target, affiliateCodes = {}) {
   const affCode = getAffiliateCode(targetLower, affiliateCodes)
   const aff = (key, separator = '&') => affCode ? `${separator}${key}=${encodeURIComponent(affCode)}` : ''
   switch (targetLower) {
-    case 'kakobuy': return `https://www.kakobuy.com/item/details?url=${encodeURIComponent(originalUrl)}${aff('affcode')}`
+    case 'kakobuy': return `https://item3.kakobuy.com/item/details?url=${encodeURIComponent(originalUrl)}${aff('affcode')}`
     case 'joyagoo': return `https://joyagoo.com/product?id=${itemId}&platform=${detectPlatform(cleanUrl).toUpperCase()}${aff('ref')}`
     case 'usfans': return `https://www.usfans.com/product/3/${itemId}${aff('ref', '?')}`
     case 'litbuy': return `https://litbuy.com/product/weidian/${itemId}${aff('inviteCode', '?')}`
