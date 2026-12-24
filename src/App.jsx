@@ -10,7 +10,7 @@ import {
 } from "./config/storefrontTaxonomy.js";
 import { getStoreSubdomain, resolveStorefrontShop, STOREFRONT_DOMAIN } from "./utils/storefrontResolver.js";
 import { buildProductDetailPath, normalizeProductSourceFields, resolveProductRouteMatch } from "./utils/productSourceIdentity.js";
-import { mergeSkuVariants, normalizeSkuVariants } from "./utils/skuNormalize.js";
+import { getSkuAvailability, getSkuSpecGroups, mergeSkuVariants, normalizeSkuVariants } from "./utils/skuNormalize.js";
 
 const products = [
   {
@@ -299,6 +299,7 @@ function App() {
   const [agentUrls, setAgentUrls] = useState({});
   const [skuVariants, setSkuVariants] = useState([]);
   const [skuLoading, setSkuLoading] = useState(false);
+  const [skuAvailability, setSkuAvailability] = useState("unknown");
   const [selectedSkuSpecs, setSelectedSkuSpecs] = useState({});
   const [selectedStyleImage, setSelectedStyleImage] = useState("");
   const [failedSkuImages, setFailedSkuImages] = useState(() => new Set());
@@ -368,7 +369,12 @@ function App() {
     if (routeMatch.status === "found") {
       setSelectedProduct(routeMatch.product);
       setAmbiguousProducts([]);
-      setSkuVariants(normalizeSkuVariants(routeMatch.product?.skus));
+      setSelectedSkuSpecs({});
+      setSelectedStyleImage("");
+      setFailedSkuImages(new Set());
+      const routeSkus = normalizeSkuVariants(routeMatch.product?.skus);
+      setSkuVariants(routeSkus);
+      setSkuAvailability(routeSkus.length ? "available" : "loading");
       setProductRouteStatus("found");
     } else {
       setSelectedProduct(null);
@@ -864,7 +870,9 @@ function App() {
     setSelectedSkuSpecs({});
     setSelectedStyleImage("");
     setFailedSkuImages(new Set());
-    setSkuVariants(normalizeSkuVariants(product?.skus));
+    const productSkus = normalizeSkuVariants(product?.skus);
+    setSkuVariants(productSkus);
+    setSkuAvailability(productSkus.length ? "available" : "loading");
     setSkuLoading(false);
     setSelectedProduct(product);
   };
@@ -948,9 +956,11 @@ function App() {
     if (!selectedProduct?.id) {
       setSkuVariants([]);
       setSkuLoading(false);
+      setSkuAvailability("unknown");
       return undefined;
     }
     setSkuLoading(true);
+    setSkuAvailability("loading");
     const loadSku = async () => {
       try {
         const response = await fetch(`/api/products/${encodeURIComponent(selectedProduct.id)}?view=sku`);
@@ -958,11 +968,15 @@ function App() {
         const data = await response.json();
         if (!cancelled) {
           const incomingSkus = normalizeSkuVariants(data?.product?.skus);
-          setSkuVariants((existing) => mergeSkuVariants(existing, incomingSkus));
+          const mergedSkus = mergeSkuVariants(selectedProduct?.skus, incomingSkus);
+          setSkuVariants(mergedSkus);
+          setSkuAvailability(getSkuAvailability(data?.product, mergedSkus));
         }
       } catch {
         if (!cancelled) {
-          setSkuVariants(normalizeSkuVariants(selectedProduct?.skus));
+          const fallbackSkus = normalizeSkuVariants(selectedProduct?.skus);
+          setSkuVariants(fallbackSkus);
+          setSkuAvailability(getSkuAvailability(null, fallbackSkus, true));
         }
       } finally {
         if (!cancelled) setSkuLoading(false);
@@ -1116,55 +1130,15 @@ function App() {
     if (!localeOpen) setSettingsAgentOpen(false);
   }, [localeOpen]);
 
-  const skuStyleImages = (() => {
-    const styleNames = new Set([
-      "款式",
-      "颜色",
-      "colour",
-      "color",
-      "style",
-      "款式颜色",
-      "color classification",
-    ]);
-    const excludedSpecNames = new Set([
-      "specifications",
-      "size",
-      "尺码",
-      "suitable height",
-      "height",
-      "身高",
-      "weight",
-      "体重",
-      "重量",
-      "frame type",
-      "组合形式",
-      "combination form",
-    ]);
-    const styleOptions = [];
-    const seenValues = new Set();
-    const seenImages = new Set();
-
-    for (const sku of skuVariants || []) {
-      const styleSpec = (sku?.specs || []).find((spec) => {
-        const specName = String(spec?.name || "").trim().toLowerCase();
-        return styleNames.has(specName) && !excludedSpecNames.has(specName);
-      });
-      if (!styleSpec) continue;
-
-      const styleValue = String(styleSpec?.value || "").trim();
-      const skuImage = String(styleSpec?.image || sku?.image || "").trim();
-
-      if (!skuImage) continue;
-
-      const key = styleValue || skuImage;
-      if (seenValues.has(key) || seenImages.has(skuImage)) continue;
-      seenValues.add(key);
-      seenImages.add(skuImage);
-      styleOptions.push({ value: styleValue, image: skuImage });
-    }
-    return styleOptions;
-  })();
-  const selectedSkuImageCandidate = selectedStyleImage || skuStyleImages[0]?.image || "";
+  const skuSpecGroups = getSkuSpecGroups(skuVariants);
+  const selectedSkuEntries = Object.entries(selectedSkuSpecs);
+  const selectedSkuMatch = selectedSkuEntries.length ? skuVariants.find((sku) => selectedSkuEntries.every(([specName, specValue]) => {
+    const spec = sku.specs.find((candidate) => candidate.name === specName);
+    const value = spec?.value || (specName === "规格" ? sku.name : "");
+    return value === specValue;
+  })) : null;
+  const selectedSku = selectedSkuMatch || (selectedSkuEntries.length ? null : skuVariants[0]);
+  const selectedSkuImageCandidate = selectedStyleImage || selectedSku?.image || selectedSku?.specs?.find((spec) => spec.image)?.image || "";
   const selectedSkuImage = failedSkuImages.has(selectedSkuImageCandidate) ? "" : selectedSkuImageCandidate;
 
   const availablePurchaseAgents = SUPPORTED_AGENTS.filter((agent) => Boolean(agentUrls[agent.value]));
@@ -1314,38 +1288,57 @@ function App() {
               </strong>
               {skuLoading ? (
                 <p className="sku-loading">Loading SKU options...</p>
-              ) : skuStyleImages.length > 0 ? (
-                <div className="detail-sku-options sku-style-thumbnails" aria-label="Product styles">
-                  {skuStyleImages.filter((option) => !failedSkuImages.has(option.image)).map((option) => (
-                    <button
-                      type="button"
-                      className={`sku-style-thumbnail${selectedSkuImage === option.image ? " selected" : ""}`}
-                      aria-label="Show this product style"
-                      aria-pressed={selectedSkuImage === option.image}
-                      key={option.value || option.image}
-                      onClick={() => setSelectedStyleImage(option.image)}
-                    >
-                      <img
-                        src={option.image}
-                        alt=""
-                        onError={(event) => {
-                          event.currentTarget.onerror = null;
-                          event.currentTarget.closest(".sku-style-thumbnail")?.style.setProperty("display", "none");
-                          setFailedSkuImages((current) => {
-                            const next = new Set(current);
-                            next.add(option.image);
-                            return next;
-                          });
-                        }}
-                      />
-                    </button>
+              ) : skuSpecGroups.length > 0 ? (
+                <div className="detail-sku-options" aria-label={chinese ? "商品规格" : "Product options"}>
+                  {skuSpecGroups.map((group) => (
+                    <fieldset className="sku-option-group" key={group.name}>
+                      <legend>{group.name}</legend>
+                      <div className="sku-option-list">
+                        {group.options.map((option) => {
+                          const isSelected = selectedSkuSpecs[group.name] === option.value;
+                          return (
+                            <button
+                              type="button"
+                              className={`sku-option${isSelected ? " selected" : ""}`}
+                              aria-pressed={isSelected}
+                              key={`${group.name}:${option.value}`}
+                              onClick={() => {
+                                setSelectedSkuSpecs((current) => ({ ...current, [group.name]: option.value }));
+                                setSelectedStyleImage(option.image || "");
+                              }}
+                            >
+                              {option.image && !failedSkuImages.has(option.image) && (
+                                <img
+                                  src={option.image}
+                                  alt=""
+                                  onError={() => setFailedSkuImages((current) => new Set(current).add(option.image))}
+                                />
+                              )}
+                              <span>{option.value}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </fieldset>
                   ))}
                 </div>
-              ) : (Array.isArray(skuVariants) && skuVariants.length === 0 ? (
+              ) : skuAvailability === "none" ? (
                 <p className="sku-loading" role="status">
-                  {chinese ? "该商品暂无可选规格" : "This product has no selectable SKU options"}
+                  {chinese ? "已确认该商品暂无可选规格" : "Confirmed: this product has no selectable options"}
                 </p>
-              ) : null)}
+              ) : skuAvailability === "error" ? (
+                <p className="sku-loading" role="status">
+                  {chinese ? "规格加载失败，暂时无法确认是否有可选规格" : "SKU loading failed; availability could not be confirmed"}
+                </p>
+              ) : skuAvailability === "unknown" ? (
+                <p className="sku-loading" role="status">
+                  {chinese ? "暂无可用规格数据，尚不能确认该商品无规格" : "No SKU data is available; this does not confirm that the product has no options"}
+                </p>
+              ) : skuAvailability === "available" ? (
+                <p className="sku-loading" role="status">
+                  {chinese ? "已读取 SKU 数据，但没有可显示的规格值" : "SKU records loaded, but no selectable option values were provided"}
+                </p>
+              ) : null}
               <div className="agent-links">
                 <p>{chinese ? "选择代理购买" : "Choose an agent"}</p>
                 {activePurchaseAgent && (
